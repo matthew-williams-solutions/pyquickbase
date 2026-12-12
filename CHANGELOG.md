@@ -6,6 +6,20 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-11
+
+The first stable release. The code is the same as `1.0.0rc14`, so nothing changes if you're already on that version.
+If you're on an earlier one, see the entries below.
+
+From here, breaking changes come only in a major version, as
+[Stability and versioning](https://matthew-williams-solutions.github.io/pyquickbase/stability/) explains. You no
+longer need to pin an exact version.
+
+### Added
+
+- Four playground examples: limiting what an agent can do, previewing a schema change, seeing who can reach an app,
+  and changing a code page.
+
 ## [1.0.0rc14] - 2026-11-13
 
 This candidate adds code pages, role assignments, setting a table's key field, and reads about apps and

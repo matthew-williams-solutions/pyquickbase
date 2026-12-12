@@ -61,13 +61,6 @@
   --md-code-bg-color: #23252f;
 }
 
-/* The release-candidate notice. */
-.md-banner {
-  background: var(--md-default-fg-color--lightest);
-  color: var(--md-default-fg-color);
-  font-size: 0.65rem;
-}
-
 /* Diagrams sit in the reading column, centered. */
 .md-typeset .mermaid {
   margin: 1.5em 0;

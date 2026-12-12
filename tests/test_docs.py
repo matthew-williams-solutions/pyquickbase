@@ -36,12 +36,13 @@ def test_there_are_examples_to_check() -> None:
     assert len(examples()) > 20
 
 
-def test_install_pins_match_the_version() -> None:
-    pins = {page: re.findall(r"pyquickbase==([^\s`'\"]+)", page.read_text()) for page in PAGES}
-    assert all(
-        pins[ROOT / page] for page in ("README.md", "docs/index.md", "docs/getting-started.md")
-    )
-    assert {pin for found in pins.values() for pin in found} == {pyquickbase.__version__}
+def test_install_commands_have_no_stale_pins() -> None:
+    for page in ("README.md", "docs/index.md", "docs/getting-started.md"):
+        assert "pip install pyquickbase\n" in (ROOT / page).read_text()
+    pins = {
+        pin for page in PAGES for pin in re.findall(r"pyquickbase==([^\s`'\"]+)", page.read_text())
+    }
+    assert pins <= {pyquickbase.__version__}
 
 
 def test_the_changelog_covers_this_version() -> None:

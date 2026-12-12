@@ -4,9 +4,7 @@ description: "What 1.x promises, and what it doesn't."
 
 # Stability and versioning
 
-This policy applies from version 1.0. Until then, anything may change in any release.
-
-From 1.0, pyquickbase follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Breaking
+From version 1.0, pyquickbase follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Breaking
 changes come only in a major version, and anything removed first gets a `DeprecationWarning` in a
 minor release.
 

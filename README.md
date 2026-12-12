@@ -5,7 +5,7 @@ sync and async clients.
 
 **[Read the documentation](https://matthew-williams-solutions.github.io/pyquickbase/)**
 
-> **Status: release candidate.** Small changes are still possible before 1.0. This project is not affiliated with or endorsed by Quickbase, Inc.
+> This project is not affiliated with or endorsed by Quickbase, Inc.
 
 ## What works today
 
@@ -32,10 +32,11 @@ sync and async clients.
 ## Usage
 
 ```bash
-pip install pyquickbase==1.0.0rc14
+pip install pyquickbase
 ```
 
-This is a release candidate, so pin the exact version.
+Breaking changes come only in a major version. See
+[Stability and versioning](https://matthew-williams-solutions.github.io/pyquickbase/stability/).
 
 ```python
 from datetime import date

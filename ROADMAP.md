@@ -4,21 +4,12 @@ What's left to do. Delete an item once it's done: `CHANGELOG.md` and git history
 finished, and `docs/api-notes.md` records what's been confirmed about Quickbase. Limits we've decided
 to keep are explained in the guides, not here.
 
-## Before 1.0
-
-- Let `1.0.0rc14` run for at least a week with no code changes, so until 2026-11-20 at the earliest. Each
-  new candidate restarts the week.
-- A plan checks a table it creates against the client's policy only when it's applied, so a change to
-  that table can still be refused partway through. Planning again resumes from there.
-- In the 1.0 release commit:
-  - Change the classifier in `pyproject.toml` from Beta to Production/Stable.
-  - Remove the release candidate warnings from `README.md` and `docs/index.md`, and the advice to pin
-    the exact version. If the pins go too, update `test_install_pins_match_the_version`.
-
 ## After 1.0
 
 Nothing here should break anyone.
 
+- A plan checks a table it creates against the client's policy only when it's applied, so a change to
+  that table can still be refused partway through. Planning again resumes from there.
 - `llms.txt` is at `/pyquickbase/llms.txt`, not the domain root where some tools look, because the
   site is served from a subpath. Only a custom domain would change that.
 - Let one read of an app's schema bind several policies. `Policy.bind()` reads every table's fields

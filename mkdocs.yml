@@ -19,7 +19,6 @@ theme:
     text: IBM Plex Sans
     code: IBM Plex Mono
   features:
-    - announce.dismiss
     - content.action.edit
     - content.code.copy
     - content.tabs.link
