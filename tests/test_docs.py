@@ -45,6 +45,20 @@ def test_install_commands_have_no_stale_pins() -> None:
     assert pins <= {pyquickbase.__version__}
 
 
+def test_diagrams_use_the_styles_they_define() -> None:
+    """The docs build doesn't parse Mermaid, so a renamed `class` line only fails in the browser."""
+    diagrams = [
+        (page.name, diagram)
+        for page in PAGES
+        for diagram in re.findall(r"```mermaid\n(.*?)```", page.read_text(), re.DOTALL)
+    ]
+    assert diagrams
+    for page, diagram in diagrams:
+        defined = set(re.findall(r"^\s*classDef (\w+) ", diagram, re.MULTILINE))
+        used = set(re.findall(r"^\s*class [\w,]+ (\w+)$", diagram, re.MULTILINE))
+        assert defined == used, page
+
+
 def test_the_changelog_covers_this_version() -> None:
     assert f"## [{pyquickbase.__version__}]" in (ROOT / "CHANGELOG.md").read_text()
 

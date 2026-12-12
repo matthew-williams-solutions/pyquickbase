@@ -30,7 +30,7 @@ flowchart TD
     end
     D --> L --> T
     classDef pay fill:#e5393526,stroke:#e53935
-    tag H,D,L,T pay
+    class H,D,L,T pay
 ```
 
 Every field in the chain is in `pay`, so `deny.all(fields.tagged("pay"))` hides all four, on all
