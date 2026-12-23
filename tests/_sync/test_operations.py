@@ -494,7 +494,7 @@ def test_bad_settings() -> None:
     with client(Fake()) as qb:
         tasks = qb.app("bq1234567").table("Tasks")
         with pytest.raises(ConfigurationError, match="name must be one of"):
-            tasks.operation("upsert")  # type: ignore[arg-type]
+            tasks.operation("merge")  # type: ignore[arg-type]
         with pytest.raises(ConfigurationError, match="needs formula"):
             tasks.operation("run_formula")
         with pytest.raises(ConfigurationError, match="only for run_formula"):
@@ -696,7 +696,7 @@ def test_a_preview_and_its_delete_share_a_confirmation_across_spellings() -> Non
         assert delete.run({"where": same, "confirmation": confirmation}) == 1
 
 
-def test_only_update_and_delete_can_require_a_preview() -> None:
+def test_only_writes_can_require_a_preview() -> None:
     with client(Fake()) as qb:
-        with pytest.raises(ConfigurationError, match="only for update and delete"):
-            qb.app("bq1234567").table("Tasks").operation("insert", require_preview=True)
+        with pytest.raises(ConfigurationError, match="only for insert, update, upsert and delete"):
+            qb.app("bq1234567").table("Tasks").operation("query", require_preview=True)
