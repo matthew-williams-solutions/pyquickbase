@@ -1,10 +1,10 @@
 """Confirmations that tie a change to the preview a person saw. No network access.
 
 A model is told to preview before it changes anything, and to wait for the person's approval, but
-nothing made it. With `require_preview`, an `update` or `delete` operation only runs with the
-`confirmation` its preview returned, and only for exactly the arguments previewed, within
-`CONFIRMATION_SECONDS`. A delete's confirmation also holds how many records matched, so a delete is
-refused if that has changed since. An `apply_schema_changes` operation always needs the
+nothing made it. With `require_preview`, an `insert`, `update`, `upsert` or `delete` operation only
+runs with the `confirmation` its preview returned, and only for exactly the arguments previewed,
+within `CONFIRMATION_SECONDS`. A delete's confirmation also holds how many records matched, so a
+delete is refused if that has changed since. An `apply_schema_changes` operation always needs the
 confirmation `preview_schema_changes` returned, which holds a fingerprint of the schema the plan was
 checked against. An `apply_code_page_change` operation always needs the confirmation
 `preview_code_page_change` returned, which holds the hash of the page as it was previewed.
@@ -30,15 +30,19 @@ CONFIRMATION_SECONDS = 900
 """How long a preview's confirmation lasts: 15 minutes."""
 _MAX_EXPIRY_DIGITS = 20
 
-ConfirmationKind = Literal["update", "delete", "schema", "code_page"]
+ConfirmationKind = Literal["insert", "update", "upsert", "delete", "schema", "code_page"]
 _PREVIEWS: dict[str, str] = {
+    "insert": "preview_insert",
     "update": "preview_update",
+    "upsert": "preview_upsert",
     "delete": "preview_delete",
     "schema": "preview_schema_changes",
     "code_page": "preview_code_page_change",
 }
 _NOUNS: dict[str, str] = {
+    "insert": "preview",
     "update": "preview",
+    "upsert": "preview",
     "delete": "preview",
     "schema": "preview",
     "code_page": "preview",
@@ -89,8 +93,13 @@ def binding(
 ) -> dict[str, Any]:
     """What a confirmation holds: the table, the arguments that decide what changes, the scope,
     the client's policy, and for a delete, how many records matched."""
-    if kind == "update":
+    if kind in ("insert", "update"):
         decides: Any = _records(arguments.get("records"))
+    elif kind == "upsert":
+        decides = {
+            "records": _records(arguments.get("records")),
+            "merge_on": arguments.get("merge_on"),
+        }
     else:
         decides = _canonical(arguments.get("where"))
     found = {"table": table_id, "arguments": decides, "scope": repr(scope), "policy": policy_hash}

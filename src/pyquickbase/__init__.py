@@ -58,7 +58,7 @@ from ._policy import (
     limit,
     tables,
 )
-from ._preview import RecordChange, UpdatePreview
+from ._preview import InsertPreview, NewRecord, RecordChange, UpdatePreview, UpsertPreview
 from ._query import F, FieldRef, FieldRefs, WhereCondition, WhereExpression, parse_where
 from ._read_request import ReadAction, ReadRequest
 from ._retry import RetryPolicy
@@ -194,6 +194,7 @@ __all__ = [
     "FileUpload",
     "FileVersion",
     "FormulaResult",
+    "InsertPreview",
     "InvalidConfirmationError",
     "InvalidQueryError",
     "InvalidResponseError",
@@ -201,6 +202,7 @@ __all__ = [
     "MemberRole",
     "NamedItem",
     "NetworkError",
+    "NewRecord",
     "NoLongerAvailableError",
     "NotFoundError",
     "Period",
@@ -261,6 +263,7 @@ __all__ = [
     "UpdateField",
     "UpdatePreview",
     "UpdateTable",
+    "UpsertPreview",
     "User",
     "UserAccount",
     "ValueChange",

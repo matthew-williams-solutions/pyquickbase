@@ -141,8 +141,8 @@ print(deleted)
 
 ## Previewing a write
 
-[`preview_update()`](../reference/writes.md#Table-preview_update) and [`preview_delete()`](../reference/writes.md#Table-preview_delete) show what a write would do, and change nothing. They only read,
-so they work on a [read-only client](../policies/index.md#making-a-client-read-only).
+[`preview_insert()`](../reference/writes.md#Table-preview_insert), [`preview_update()`](../reference/writes.md#Table-preview_update), [`preview_upsert()`](../reference/writes.md#Table-preview_upsert), and [`preview_delete()`](../reference/writes.md#Table-preview_delete) show what a write would do, and
+change nothing. They only read, so they work on a [read-only client](../policies/index.md#making-a-client-read-only).
 
 `preview_update()` takes the same rows as [`update()`](../reference/writes.md#Table-update):
 
@@ -167,6 +167,35 @@ An empty field reads as `None` in both `before` and `after`. A file field shows 
 out its contents and who uploaded it. If a record is in several rows, a later row wins, as it would in
 `update()`. A value counts as a change whenever the comparison isn't certain, so `update()` could still
 report a listed record as unchanged, but a preview doesn't leave out a change it can detect.
+
+`preview_insert()` takes the same rows as [`insert()`](../reference/writes.md#Table-insert), and refuses what it refuses. It reads nothing but the
+table's fields and triggers, and shows each new record as it would be written:
+
+```python
+preview = tasks.preview_insert([{"Title": "Inspect site", "Status": "Open"}])
+print(preview.records[0].fields)  # {'Title': 'Inspect site', 'Status': 'Open'}
+```
+
+`preview_upsert()` takes the same rows and `merge_on` as [`upsert()`](../reference/writes.md#Table-upsert). It finds the record each row's
+`merge_on` value matches, as Quickbase would, and compares the row with it, or shows it as a new record:
+
+```python
+preview = tasks.preview_upsert(
+    [{"Code": "T-1", "Status": "Done"}, {"Code": "T-9", "Title": "Inspect site"}],
+    merge_on="Code",
+)
+print(len(preview.created), [change.record_id for change in preview.changes], preview.unchanged_ids)
+```
+
+| Attribute | What it holds |
+|---|---|
+| `created` | The rows no record matches, each a [`NewRecord`](../reference/writes.md#NewRecord) with `fields`, as `preview_insert()` shows them |
+| `changes` | The records a row matches that would change, as in `preview_update()` |
+| `unchanged_ids` | The records a row matches that already hold its values |
+| `triggers` | What the upsert may set off, as for the other previews |
+
+Rows with the same `merge_on` value are one record, a later row winning for a field. `merge_on` must be
+a unique field, and the preview says so rather than waiting for Quickbase to refuse the upsert.
 
 `preview_delete()` takes the same `where` as [`delete()`](../reference/writes.md#Table-delete), checked the same way, and returns a page, so
 `total` is how many records would be deleted, however many it returns:
@@ -290,6 +319,8 @@ still a [`WritePermissionDeniedError`](../reference/errors.md#WritePermissionDen
 | A row leaves out the `merge_on` field in [`upsert()`](../reference/writes.md#Table-upsert) | `InvalidValueError` | Nothing was sent |
 | A row can't be sent in [`preview_update()`](../reference/writes.md#Table-preview_update), for the same reasons as `update()` | `InvalidValueError` | Nothing was read |
 | `Record ID#` in `preview_update()` isn't a positive integer | `InvalidValueError` | Nothing was read |
+| A row can't be sent in [`preview_insert()`](../reference/writes.md#Table-preview_insert) or [`preview_upsert()`](../reference/writes.md#Table-preview_upsert), for the same reasons as `insert()` or `upsert()` | `InvalidValueError` | Nothing was read |
+| `merge_on` in `preview_upsert()` isn't a unique field | `InvalidValueError` | Nothing was read |
 | [`preview_delete()`](../reference/writes.md#Table-preview_delete) with a `where` that's None or can't be sent as written | [`InvalidQueryError`](../reference/errors.md#InvalidQueryError) | Nothing was read |
 | A row has no real values in `insert()` or `upsert()` | `InvalidValueError` | Nothing was sent |
 | `insert()` on a table whose key field isn't `Record ID#` | `InvalidValueError` | Nothing was sent |

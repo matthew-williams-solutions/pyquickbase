@@ -9,8 +9,9 @@ description: "Previews before writes, and schema changes from an agent."
 ### Requiring the preview
 
 Telling a model to preview first isn't enough: in testing, a model updated a record without a preview,
-or any approval. With `require_preview=True`, the `update` and `delete` operations only run with the
-`confirmation` that `preview_update` or `preview_delete` returned, for exactly the same arguments:
+or any approval. With `require_preview=True`, the `insert`, `update`, `upsert`, and `delete` operations
+only run with the `confirmation` that `preview_insert`, `preview_update`, `preview_upsert`, or
+`preview_delete` returned, for exactly the same arguments:
 
 ```python
 from pyquickbase import tool_result

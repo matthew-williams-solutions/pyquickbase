@@ -41,7 +41,16 @@ from ._models import (
     TableSchema,
     User,
 )
-from ._preview import ConfirmedUpdatePreview, UpdatePreview
+from ._preview import (
+    ConfirmedInsertPreview,
+    ConfirmedUpdatePreview,
+    ConfirmedUpsertPreview,
+    InsertPreview,
+    NewRecord,
+    RecordChange,
+    UpdatePreview,
+    UpsertPreview,
+)
 from ._schema_plan import (
     PlannedChange,
     SchemaChangeResult,
@@ -622,21 +631,32 @@ def _event_warnings(events: Sequence[AppTrigger] | None) -> list[str]:
     ]
 
 
+def _changes(changes: Sequence[RecordChange], state: _State) -> list[dict[str, Any]]:
+    return [
+        {
+            "record_id": change.record_id,
+            "fields": {
+                label: {
+                    "before": _value(values.before, state),
+                    "after": _value(values.after, state),
+                }
+                for label, values in change.fields.items()
+            },
+        }
+        for change in changes
+    ]
+
+
+def _new_records(records: Sequence[NewRecord], state: _State) -> list[dict[str, Any]]:
+    return [
+        {label: _value(value, state) for label, value in record.fields.items()}
+        for record in records
+    ]
+
+
 def _preview(preview: UpdatePreview, state: _State) -> dict[str, Any]:
     return {
-        "changes": [
-            {
-                "record_id": change.record_id,
-                "fields": {
-                    label: {
-                        "before": _value(values.before, state),
-                        "after": _value(values.after, state),
-                    }
-                    for label, values in change.fields.items()
-                },
-            }
-            for change in preview.changes
-        ],
+        "changes": _changes(preview.changes, state),
         "unchanged_ids": list(preview.unchanged_ids),
         "missing_ids": list(preview.missing_ids),
         **_events(preview.triggers),
@@ -800,6 +820,21 @@ def _describe(value: Any, state: _State, max_records: int | None) -> dict[str, A
                 )
             found.update(_approval(value.confirmation, (), warnings))
         return found
+    if isinstance(value, InsertPreview):
+        found = {"created": _new_records(value.records, state), **_events(value.triggers)}
+        if isinstance(value, ConfirmedInsertPreview):
+            found.update(_approval(value.confirmation, (), _event_warnings(value.triggers)))
+        return found
+    if isinstance(value, UpsertPreview):
+        found = {
+            "created": _new_records(value.created, state),
+            "changes": _changes(value.changes, state),
+            "unchanged_ids": list(value.unchanged_ids),
+            **_events(value.triggers),
+        }
+        if isinstance(value, ConfirmedUpsertPreview):
+            found.update(_approval(value.confirmation, (), _event_warnings(value.triggers)))
+        return found
     if isinstance(value, SchemaPlan):
         return {
             "changes": [_planned(item) for item in value.changes],
@@ -902,8 +937,10 @@ def tool_result(
     | `WriteResult` | `created_ids`, `updated_ids`, and `unchanged_ids` |
     | A list of `SummaryRow` | `groups`, each with `group`, `count`, and its totals, and `page` |
     | A `summarize` operation's result | As for a list of `SummaryRow`, sorted and paged as asked |
+    | `InsertPreview` | `created`, each new record as `{label: value}` |
     | `UpdatePreview` | `changes`, `unchanged_ids`, and `missing_ids` |
-    | A `preview_update` operation's result | As for an `UpdatePreview`, with the approval keys |
+    | `UpsertPreview` | `created`, `changes`, and `unchanged_ids` |
+    | A preview operation of a write's result | As for its preview, with the approval keys |
     | A `preview_delete` operation's result | As for a `RecordPage`, with the approval keys |
     | `SchemaPlan` | `changes` and `has_changes`, and the approval keys |
     | `SchemaChangeResult` | `applied` and `already_done`, and `failed` and `not_attempted` too |

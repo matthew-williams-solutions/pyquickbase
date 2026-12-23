@@ -10,7 +10,7 @@ from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
-from typing import Any
+from typing import Any, TypeVar
 
 from ._models import (
     RECORD_ID_FIELD,
@@ -28,6 +28,7 @@ from ._writes import FILE_FIELD_TYPE, require_id
 PREVIEW_BATCH_SIZE = 100
 _NUMERIC_TYPES = frozenset({"numeric", "currency", "percent", "rating", "duration"})
 _MISSING = object()
+_T = TypeVar("_T")
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -74,6 +75,67 @@ class ConfirmedUpdatePreview(UpdatePreview):
     confirmation: str = ""
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class NewRecord:
+    """What a write would create: one new record.
+
+    Attributes:
+        fields: What it would hold, as `{field label: value}`, with only the fields the row sets.
+            A file shows only its name, and an empty value reads as None.
+    """
+
+    fields: Mapping[str, Any]
+
+    def __repr__(self) -> str:
+        return f"NewRecord(fields={sorted(self.fields)!r})"
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class InsertPreview:
+    """What `insert()` would create.
+
+    Attributes:
+        records: The new records, in the order of your rows.
+        triggers: The active webhooks, Quickbase actions, email notifications, and automations on
+            the table, which the insert may set off, or None if they couldn't be read.
+    """
+
+    records: tuple[NewRecord, ...] = ()
+    triggers: tuple[AppTrigger, ...] | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ConfirmedInsertPreview(InsertPreview):
+    """What a `preview_insert` operation found, with its confirmation. Private."""
+
+    confirmation: str = ""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class UpsertPreview:
+    """What `upsert()` would do if the records stayed as they are now.
+
+    Attributes:
+        created: The rows no record matches, which would be new records, in the order of your rows.
+        changes: The records a row matches that would change, in the order of your rows.
+        unchanged_ids: The records a row matches that already hold its values.
+        triggers: The active webhooks, Quickbase actions, email notifications, and automations on
+            the table, which the upsert may set off, or None if they couldn't be read.
+    """
+
+    created: tuple[NewRecord, ...] = ()
+    changes: tuple[RecordChange, ...] = ()
+    unchanged_ids: tuple[int, ...] = ()
+    triggers: tuple[AppTrigger, ...] | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ConfirmedUpsertPreview(UpsertPreview):
+    """What a `preview_upsert` operation found, with its confirmation. Private."""
+
+    confirmation: str = ""
+
+
 def merge_rows(rows: Sequence[Mapping[str, Mapping[str, Any]]]) -> dict[int, dict[int, Any]]:
     """Group built rows by record, as `{record ID: {field ID: value}}`. A later row wins."""
     merged: dict[int, dict[int, Any]] = {}
@@ -87,8 +149,9 @@ def merge_rows(rows: Sequence[Mapping[str, Mapping[str, Any]]]) -> dict[int, dic
     return merged
 
 
-def id_batches(ids: Sequence[int], limit: int | None = None) -> Iterator[Sequence[int]]:
-    """Split record IDs into queries, each reaching no more than `limit` records."""
+def id_batches(ids: Sequence[_T], limit: int | None = None) -> Iterator[Sequence[_T]]:
+    """Split record IDs, or `merge_on` values, into queries, each reaching no more than `limit`
+    records."""
     size = PREVIEW_BATCH_SIZE if limit is None else min(PREVIEW_BATCH_SIZE, limit)
     for start in range(0, len(ids), size):
         yield ids[start : start + size]
@@ -225,4 +288,69 @@ def build_update_preview(
             unchanged.append(record_id)
     return UpdatePreview(
         changes=tuple(changes), unchanged_ids=tuple(unchanged), missing_ids=tuple(missing)
+    )
+
+
+def _new_record(cells: Mapping[int, Any], fields: FieldIndex) -> NewRecord:
+    shown: dict[str, Any] = {}
+    for field_id, value in cells.items():
+        item = fields.resolve(field_id)
+        shown[item.label] = _shown(item, value, written=True)
+    return NewRecord(fields=shown)
+
+
+def _cells(row: Mapping[str, Mapping[str, Any]]) -> dict[int, Any]:
+    return {int(key): cell["value"] for key, cell in row.items()}
+
+
+def build_insert_preview(
+    rows: Sequence[Mapping[str, Mapping[str, Any]]], fields: FieldIndex
+) -> InsertPreview:
+    """What built rows would create, each as its own record."""
+    return InsertPreview(records=tuple(_new_record(_cells(row), fields) for row in rows))
+
+
+def merge_by_key(
+    rows: Sequence[Mapping[str, Mapping[str, Any]]], key_field_id: int
+) -> list[dict[int, Any]]:
+    """Group built rows by their `merge_on` value, in order, a later row winning for a field, as
+    Quickbase makes a later row with the same key change the record the earlier one wrote."""
+    merged: dict[str, dict[int, Any]] = {}
+    for row in rows:
+        cells = _cells(row)
+        key = repr(cells[key_field_id])
+        merged.setdefault(key, {}).update(cells)
+    return list(merged.values())
+
+
+def build_upsert_preview(
+    rows: Sequence[Mapping[int, Any]],
+    current: Sequence[Record],
+    key_field_id: int,
+    fields: FieldIndex,
+) -> UpsertPreview:
+    """Match each merged row to the record holding its `merge_on` value, as Quickbase would,
+    then compare it as an update, or show it as a new record when nothing matches."""
+    key_field = fields.resolve(key_field_id)
+    created: list[NewRecord] = []
+    changes: list[RecordChange] = []
+    unchanged: list[int] = []
+    for cells in rows:
+        wanted = cells[key_field_id]
+        record = next(
+            (
+                found
+                for found in current
+                if is_same(key_field, found.get(key_field_id, None), wanted)
+            ),
+            None,
+        )
+        if record is None:
+            created.append(_new_record(cells, fields))
+            continue
+        compared = build_update_preview({record.id: cells}, {record.id: record}, fields)
+        changes.extend(compared.changes)
+        unchanged.extend(compared.unchanged_ids)
+    return UpsertPreview(
+        created=tuple(created), changes=tuple(changes), unchanged_ids=tuple(unchanged)
     )

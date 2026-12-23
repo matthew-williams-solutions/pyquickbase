@@ -21,6 +21,7 @@ from decimal import Decimal
 from typing import Any, Literal, cast, get_args
 
 from ._bound import BoundPolicy
+from ._confirm import ConfirmationKind
 from ._decision import NamedItem, PolicyDecision
 from ._models import RECORD_ID_FIELD, Field, FieldIndex, ReportInfo
 from ._query import NO_VALUE, Condition, FieldRef, Group, WhereExpression
@@ -44,8 +45,11 @@ TableOperationName = Literal[
     "summarize",
     "insert",
     "update",
+    "upsert",
     "delete",
+    "preview_insert",
     "preview_update",
+    "preview_upsert",
     "preview_delete",
     "run_report",
     "run_summary_report",
@@ -120,6 +124,10 @@ class Allowed:
     insertable: tuple[Field, ...] = ()
     updatable: tuple[Field, ...] = ()
     previewable: tuple[Field, ...] = ()
+    upsertable: tuple[Field, ...] = ()
+    """Fields it may both set on a new record and change, which an upsert's rows can hold."""
+    upsert_previewable: tuple[Field, ...] = ()
+    """Of those, the ones it may also read, which a preview of an upsert compares."""
     downloadable: tuple[Field, ...] = ()
     file_deletable: tuple[Field, ...] = ()
     can_delete: bool = False
@@ -682,6 +690,38 @@ def _records(ctx: Context, *, update: bool, group: str) -> dict[str, Any]:
     }
 
 
+def _merge_fields(ctx: Context, group: str) -> list[Field]:
+    """The unique fields an upsert in this group may match on, which every row sets."""
+    offered: Sequence[Field] = getattr(ctx.allowed, group)
+    return [item for item in offered if item.unique and item.label not in ctx.scope_labels]
+
+
+def _upsert_records(ctx: Context, group: str) -> dict[str, Any]:
+    labels = [item.label for item in _merge_fields(ctx, group)]
+    return {
+        **_records(ctx, update=False, group=group),
+        "merge_on": {
+            "type": "string",
+            "enum": labels,
+            "description": "The unique field that says which record a row is: a row whose value "
+            "matches a record's changes that record, and any other row creates one. Every row "
+            "must set it.",
+        },
+    }
+
+
+def _upsert_available(group: str) -> Callable[[Allowed, str | None], str | None]:
+    def check(allowed: Allowed, formula: str | None) -> str | None:
+        offered: Sequence[Field] = getattr(allowed, group)
+        if not offered:
+            return "it may not both create and change records in this table"
+        if not any(item.unique for item in offered):
+            return "it may not set any unique field of this table, which an upsert matches on"
+        return None
+
+    return check
+
+
 def _scope_note(ctx: Context, *, update: bool) -> str:
     if not ctx.scope_text:
         return ""
@@ -977,6 +1017,23 @@ def _plan_records(method: str, *, update: bool, group: str) -> Plan:
     return build
 
 
+def _plan_upsert(method: str, *, group: str) -> Plan:
+    def build(ctx: Context, arguments: Mapping[str, Any], scope: WhereExpression | None) -> Call:
+        merge_on = arguments["merge_on"]
+        labels = [item.label for item in _merge_fields(ctx, group)]
+        if merge_on not in labels:
+            raise InvalidValueError(f"merge_on must be one of: {', '.join(labels)}.")
+        rows = _read_records(ctx, arguments["records"], update=False, group=group)
+        for index, row in enumerate(rows):
+            if merge_on not in row or row[merge_on] is None:
+                raise InvalidValueError(
+                    f"records[{index}] needs {merge_on}, to say which record it is."
+                )
+        return Call(method=method, arguments={"rows": rows, "merge_on": merge_on})
+
+    return build
+
+
 def _plan_preview_delete(
     ctx: Context, arguments: Mapping[str, Any], scope: WhereExpression | None
 ) -> Call:
@@ -1090,6 +1147,27 @@ _KINDS: dict[TableOperationName, Kind] = {
         required=("records",),
         plan=_plan_records("insert", update=False, group="insertable"),
         available=_needs("insertable", "it may not insert records into this table"),
+    ),
+    "upsert": Kind(
+        fields=("upsertable",),
+        properties=lambda ctx: _upsert_records(ctx, "upsertable"),
+        required=("records", "merge_on"),
+        plan=_plan_upsert("upsert", group="upsertable"),
+        available=_upsert_available("upsertable"),
+    ),
+    "preview_insert": Kind(
+        fields=("insertable",),
+        properties=lambda ctx: _records(ctx, update=False, group="insertable"),
+        required=("records",),
+        plan=_plan_records("preview_insert", update=False, group="insertable"),
+        available=_needs("insertable", "it may not insert records into this table"),
+    ),
+    "preview_upsert": Kind(
+        fields=("upsert_previewable",),
+        properties=lambda ctx: _upsert_records(ctx, "upsert_previewable"),
+        required=("records", "merge_on"),
+        plan=_plan_upsert("preview_upsert", group="upsert_previewable"),
+        available=_upsert_available("upsert_previewable"),
     ),
     "update": Kind(
         fields=("updatable",),
@@ -1299,6 +1377,10 @@ def allowed_for(
     if key_field_id not in (None, RECORD_ID_FIELD):
         insertable = ()  # insert() refuses a table whose key field isn't Record ID#.
     shown = {item.id for item in result.readable}
+    # An upsert sets fields on new records and changes them on others. Unlike insert(), it works
+    # whatever the key field is, as it names the field it matches on.
+    changeable = {item.id for item in result.updatable}
+    upsertable = tuple(item for item in result.insertable if item.id in changeable)
     return Allowed(
         readable=result.readable,
         filterable=result.filterable,
@@ -1306,6 +1388,8 @@ def allowed_for(
         insertable=insertable,
         updatable=result.updatable,
         previewable=tuple(item for item in result.updatable if item.id in shown),
+        upsertable=upsertable,
+        upsert_previewable=tuple(item for item in upsertable if item.id in shown),
         downloadable=result.downloadable,
         file_deletable=result.file_deletable,
         can_delete=result.can_delete,
@@ -1345,6 +1429,15 @@ def unavailable(name: TableOperationName, allowed: Allowed, formula: str | None)
     return _KINDS[name].available(allowed, formula)
 
 
+PREVIEWED: dict[TableOperationName, ConfirmationKind] = {
+    "insert": "insert",
+    "update": "update",
+    "upsert": "upsert",
+    "delete": "delete",
+}
+"""The writes `require_preview` can hold to their preview, and the confirmation each needs."""
+
+
 def make_spec(
     name: TableOperationName,
     allowed: Allowed,
@@ -1361,8 +1454,8 @@ def make_spec(
     max_default_fields: int | None = None,
 ) -> OperationSpec:
     kind = _KINDS[name]
-    if require_preview and name not in ("update", "delete"):
-        raise ConfigurationError("require_preview is only for update and delete.")
+    if require_preview and name not in PREVIEWED:
+        raise ConfigurationError("require_preview is only for insert, update, upsert and delete.")
     if max_default_fields is not None:
         if name != "query":
             raise ConfigurationError("max_default_fields is only for query.")
@@ -1461,6 +1554,11 @@ def describe_scope(scope: WhereExpression, index: FieldIndex) -> str:
     return f"{label} {words} {shown}"
 
 
+CREATES = frozenset({"insert", "upsert", "preview_insert", "preview_upsert"})
+"""Operations that create records, or preview creating them, which fill a scope's fields in."""
+UPSERTS = frozenset({"upsert", "preview_upsert"})
+
+
 def check_scope(
     name: TableOperationName, scope: WhereExpression, index: FieldIndex, allowed: Allowed
 ) -> frozenset[str]:
@@ -1468,17 +1566,25 @@ def check_scope(
     if not is_scoped(name):
         raise ConfigurationError(f"{name} runs with its own filter, so it can't take a scope.")
     labels = frozenset(index.resolve(item.field).label for item in _scope_conditions(scope))
-    if name == "insert":
+    if name in CREATES:
         if _scope_values(scope, index) is None:
             raise ConfigurationError(
-                "An insert fills the scope's fields into each new record, so its scope must be "
+                f"{name} fills the scope's fields into each new record, so its scope must be "
                 "only == conditions joined with &."
             )
-        missing = sorted(labels - {item.label for item in allowed.insertable})
+        upserts = name in UPSERTS
+        settable = allowed.upsertable if upserts else allowed.insertable
+        missing = sorted(labels - {item.label for item in settable})
         if missing:
+            allows = "allow.insert() and allow.update()" if upserts else "allow.insert()"
             raise ConfigurationError(
-                f"An insert fills in {', '.join(missing)} from the scope, but the client's policy "
-                "doesn't let it set them. Allow them with allow.insert()."
+                f"{name} fills in {', '.join(missing)} from the scope, but the client's policy "
+                f"doesn't let it set them. Allow them with {allows}."
+            )
+        if upserts and not any(item.unique and item.label not in labels for item in settable):
+            raise ConfigurationError(
+                f"{name} matches rows on a unique field, and the scope fixes every one it may "
+                "set, so every row would match the same record."
             )
     return labels
 
@@ -1496,9 +1602,6 @@ def copy_schema(schema: dict[str, Any]) -> dict[str, Any]:
     return json.loads(json.dumps(schema))
 
 
-_WRITE_OPERATIONS = frozenset({"insert", "update", "delete", "delete_file_version"})
-
-
 def refused_operation(
     name: TableOperationName, reason: str, *, limited: bool, table: NamedItem | None = None
 ) -> QuickbaseError:
@@ -1508,7 +1611,10 @@ def refused_operation(
     verb = {
         "insert": "insert",
         "update": "update",
+        "upsert": "update",
+        "preview_insert": "insert",
         "preview_update": "update",
+        "preview_upsert": "update",
         "delete": "delete",
         "delete_file_version": "delete_file",
         "download_file": "download",
@@ -1562,7 +1668,7 @@ def scope_rows(call: Call, scope: WhereExpression, index: FieldIndex) -> Call:
                     f"records[{position}] sets {key!r}, which this tool's scope fixes, so it can't "
                     "be written. Leave it out."
                 )
-    if call.method != "insert":
+    if call.method not in CREATES:
         return call
     values = _scope_values(scope, index)
     if values is None:

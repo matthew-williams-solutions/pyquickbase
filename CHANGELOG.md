@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `Table.preview_insert()` and `Table.preview_upsert()` show what an insert or an upsert would do, without
+  doing it, as `preview_update()` does for an update. An upsert's preview finds the record each row's
+  `merge_on` value matches, and sorts the rows into new records, changes, and records already holding
+  the values. They return the new `InsertPreview` and `UpsertPreview`, whose new records are
+  `NewRecord`s.
+- The `upsert`, `preview_insert`, and `preview_upsert` operations. An `upsert` offers the unique fields
+  it may both set and change as `merge_on`. With a scope, it fills the scope's fields into every row,
+  like `insert`, and refuses rows that match a record outside the scope.
+- `require_preview` now also works for `insert` and `upsert`, with the confirmation from
+  `preview_insert` or `preview_upsert`.
+
 ## [1.0.0] - 2026-12-11
 
 The first stable release. The code is the same as `1.0.0rc14`, so nothing changes if you're already on that version.

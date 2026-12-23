@@ -505,7 +505,7 @@ async def test_bad_settings() -> None:
     async with client(Fake()) as qb:
         tasks = qb.app("bq1234567").table("Tasks")
         with pytest.raises(ConfigurationError, match="name must be one of"):
-            await tasks.operation("upsert")  # type: ignore[arg-type]
+            await tasks.operation("merge")  # type: ignore[arg-type]
         with pytest.raises(ConfigurationError, match="needs formula"):
             await tasks.operation("run_formula")
         with pytest.raises(ConfigurationError, match="only for run_formula"):
@@ -711,7 +711,7 @@ async def test_a_preview_and_its_delete_share_a_confirmation_across_spellings() 
         assert await delete.run({"where": same, "confirmation": confirmation}) == 1
 
 
-async def test_only_update_and_delete_can_require_a_preview() -> None:
+async def test_only_writes_can_require_a_preview() -> None:
     async with client(Fake()) as qb:
-        with pytest.raises(ConfigurationError, match="only for update and delete"):
-            await qb.app("bq1234567").table("Tasks").operation("insert", require_preview=True)
+        with pytest.raises(ConfigurationError, match="only for insert, update, upsert and delete"):
+            await qb.app("bq1234567").table("Tasks").operation("query", require_preview=True)

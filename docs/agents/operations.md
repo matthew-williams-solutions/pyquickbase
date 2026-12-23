@@ -46,12 +46,14 @@ Only the last step changes anything:
 
 1. Normalize the spellings.
 2. Check keys, fields, and values.
-3. Apply the scope. For an `insert`, `update`, or `preview_update`, this may read the table's fields,
-   which are usually cached.
+3. Apply the scope. For a write or its preview, this may read the table's fields, which are usually
+   cached. An `insert` or `upsert`, and its preview, fills the scope's fields into every row.
 4. For a delete, count what it matches, and refuse it if that's more than `max_records_per_call`.
    *One count query.*
 5. When there's a scope and the call names records (`update`, `preview_update`, `run_formula`,
-   `download_file`, or `delete_file_version`), check those records are in it. *One count query.*
+   `download_file`, or `delete_file_version`), check those records are in it. *One count query.* For
+   an `upsert` or `preview_upsert`, check that every record its rows match is in it, as the upsert
+   would otherwise change one outside it. *Two count queries.*
 6. With `require_preview`, check the confirmation. For a delete, this reuses the count from step 4.
 7. Call the table method.
 
@@ -64,8 +66,11 @@ Only the last step changes anything:
 | `summarize` | `where`, `group_by`, `sum`, `avg`, `min`, `max`. `total`, `average`, `minimum`, and `maximum` are read too. `order_by` sorts the groups, by `count`, a `group` field, or a calculated value, and `limit` and `skip` page through them | [`summarize()`](../reference/summaries.md#Table-summarize), then sorts and pages its groups | The page of [`SummaryRow`](../reference/summaries.md#SummaryRow), which reads as a list, and which `tool_result()` shows with `page` |
 | `insert` | `records` | [`insert()`](../reference/writes.md#Table-insert) | [`WriteResult`](../reference/writes.md#WriteResult) |
 | `update` | `records`, each with `Record ID#` | [`update()`](../reference/writes.md#Table-update) | `WriteResult` |
+| `upsert` | `records`, and `merge_on`: one of the unique fields it may both set and change, which every row sets | [`upsert()`](../reference/writes.md#Table-upsert) | `WriteResult` |
 | `delete` | `where`, which is required. It's refused if it matches more than `max_records_per_call` | [`delete()`](../reference/writes.md#Table-delete) | An `int`, which `tool_result()` shows as `deleted_count` |
+| `preview_insert` | As `insert` | [`preview_insert()`](../reference/writes.md#Table-preview_insert) | [`InsertPreview`](../reference/writes.md#InsertPreview) |
 | `preview_update` | As `update` | [`preview_update()`](../reference/writes.md#Table-preview_update) | [`UpdatePreview`](../reference/writes.md#UpdatePreview) |
+| `preview_upsert` | As `upsert`, with only fields it may also read | [`preview_upsert()`](../reference/writes.md#Table-preview_upsert) | [`UpsertPreview`](../reference/writes.md#UpsertPreview) |
 | `preview_delete` | `where`, `select`, `limit`. Give it the same `max_records_per_call` as `delete`, and `tool_result()` lists a blocker when a delete would be refused | [`preview_delete()`](../reference/writes.md#Table-preview_delete) | `RecordPage` |
 | `run_report` | `report`, as its ID, its ID as a number, or its name, and `limit`, `skip` | [`Report.run_page()`](../reference/reports.md#Report-run_page) | `RecordPage` |
 | `run_summary_report` | `report`, as for `run_report`, and `limit` | [`Report.run_summary()`](../reference/reports.md#Report-run_summary) | A list of rows |

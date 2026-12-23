@@ -91,6 +91,8 @@ from .._models import (
 )
 from .._operations import (
     DEFAULT_MAX_ROWS,
+    PREVIEWED,
+    Call,
     OperationSpec,
     TableOperationName,
     allowed_for,
@@ -107,10 +109,17 @@ from .._optional import require_library
 from .._output import Count, DeletedCount, GroupPage
 from .._policy import Policy, PolicyRule
 from .._preview import (
+    ConfirmedInsertPreview,
     ConfirmedUpdatePreview,
+    ConfirmedUpsertPreview,
+    InsertPreview,
     UpdatePreview,
+    UpsertPreview,
+    build_insert_preview,
     build_update_preview,
+    build_upsert_preview,
     id_batches,
+    merge_by_key,
     merge_rows,
 )
 from .._query import F, FieldRef, FieldRefs, WhereExpression, build_query_body, compile_where
@@ -1928,6 +1937,93 @@ class AsyncTable:
         preview = build_update_preview(merged, current, FieldIndex(await self.fields()))
         return replace(preview, triggers=await self._change_events())
 
+    async def preview_insert(
+        self, records: "Iterable[Mapping[str | int, Any]] | DataFrame | FileRows"
+    ) -> InsertPreview:
+        """Show what `insert()` would create with the same records, without creating anything.
+
+        It reads only the table's fields and the triggers the insert may set off, so it works on a
+        read-only client. It refuses what `insert()` refuses, so a preview never shows records an
+        insert couldn't create. It can't tell whether Quickbase will accept a value, such as a
+        duplicate in a unique field, or one of the table's data rules.
+
+        Args:
+            records: The records you'd pass to `insert()`. A DataFrame or a file's rows work too.
+
+        Returns:
+            An `InsertPreview`, with each new record's `fields` and the `triggers` the insert may
+            set off.
+
+        Raises:
+            InvalidValueError: A row can't be sent, such as one that sets `Record ID#` or has no
+                real values, or the table's key field isn't `Record ID#`. Nothing was read.
+            UnknownFieldError: A row names a field the table doesn't have. Nothing was read.
+        """
+        given = given_rows(records)
+        index = await self._with_fields(FieldIndex)
+        built = build_rows(given, index)
+        key_field_id = (await self.info()).key_field_id
+        if key_field_id not in (None, RECORD_ID_FIELD):
+            raise custom_key_refusal(index, key_field_id)
+        refuse_field(built, RECORD_ID_FIELD, "which insert() can't do. Use update() instead")
+        refuse_blank_rows(built)
+        preview = build_insert_preview(built, index)
+        return replace(preview, triggers=await self._change_events())
+
+    async def preview_upsert(
+        self,
+        records: "Iterable[Mapping[str | int, Any]] | DataFrame | FileRows",
+        *,
+        merge_on: FieldRef,
+    ) -> UpsertPreview:
+        """Show what `upsert()` would do with the same records, without changing anything.
+
+        It finds the record each row's `merge_on` value matches, as Quickbase would, and compares
+        the row with it as `preview_update()` does, or shows it as a new record when none matches.
+        Rows with the same `merge_on` value are combined, a later row winning for a field. It only
+        reads, so it works on a read-only client. Records can change before an upsert, so it can't
+        promise what the upsert will do.
+
+        Args:
+            records: The records you'd pass to `upsert()`. A DataFrame or a file's rows work too.
+            merge_on: The field you'd pass to `upsert()`, by label or ID. It must be unique.
+
+        Returns:
+            An `UpsertPreview`, with the records it would create in `created`, the ones it would
+            change in `changes`, ones that already hold the values in `unchanged_ids`, and the
+            `triggers` the upsert may set off. A value counts as a change whenever the comparison
+            isn't certain.
+
+        Raises:
+            InvalidValueError: A row can't be sent, such as one without `merge_on`, or `merge_on`
+                isn't a unique field. Nothing was read.
+            UnknownFieldError: `merge_on` or a row names a field the table doesn't have. Nothing
+                was read.
+        """
+        given = given_rows(records)
+        index = await self._with_fields(FieldIndex)
+        built = build_rows(given, index)
+        key_field = index.resolve(merge_on)
+        if not key_field.unique:
+            raise InvalidValueError(
+                f"merge_on must be a unique field, and {key_field.label!r} isn't, so Quickbase "
+                "would refuse the upsert."
+            )
+        require_field(built, key_field.id, "the merge_on field")
+        refuse_blank_rows(built)
+        merged = merge_by_key(built, key_field.id)
+        keys = [row[key_field.id] for row in merged]
+        current: list[Record] = []
+        limit = self._transport.record_limit((await self.info()).id)
+        select = sorted({field_id for row in merged for field_id in row} | {RECORD_ID_FIELD})
+        for batch in id_batches(keys, limit):
+            page = await self.query_page(
+                where=F(key_field.id).is_in(batch), select=select, limit=len(batch)
+            )
+            current.extend(page.records)
+        preview = build_upsert_preview(merged, current, key_field.id, index)
+        return replace(preview, triggers=await self._change_events())
+
     async def rows_from_file(
         self,
         source: FileLike,
@@ -2884,11 +2980,11 @@ class AsyncTable:
                 and refuses a write that sets one with a message that says why. An `insert`
                 needs a scope of only `==` conditions joined with `&`, whose fields the client's
                 policy lets it set. A report or formula can't take one.
-            require_preview: For `update` and `delete`: run only with the `confirmation` that
-                `preview_update` or `preview_delete` returns for exactly the same arguments,
-                within 15 minutes, so a model can't skip the preview. A delete is also refused if
-                how many records match has changed since. Make the preview with the same
-                client and `scope`.
+            require_preview: For `insert`, `update`, `upsert` and `delete`: run only with the
+                `confirmation` that `preview_insert`, `preview_update`, `preview_upsert` or
+                `preview_delete` returns for exactly the same arguments, within 15 minutes, so a
+                model can't skip the preview. A delete is also refused if how many records match
+                has changed since. Make the preview with the same client and `scope`.
             max_default_fields: For `query`: the most of the table's default fields to return
                 when the model doesn't name any in `select`. A table with more returns its first
                 ones, and `tool_result()` says how many it left out. Defaults to every one.
@@ -3302,6 +3398,8 @@ class AsyncTableOperation:
                     "Some of these records don't exist, or aren't ones this tool may use, so "
                     "nothing was done."
                 )
+        if "merge_on" in call.arguments and scope is not None:
+            await self._check_matches_in_scope(call, scope)
         if self._spec.context.require_preview:
             await self._check_confirmation(arguments, scope, matching)
         if call.report_id is not None:
@@ -3309,12 +3407,27 @@ class AsyncTableOperation:
             return await getattr(report, call.method)(**call.arguments)
         if call.method in ("insert", "update"):
             return await getattr(table, call.method)(call.arguments["rows"])
-        if call.method == "preview_update":
-            preview = await table.preview_update(call.arguments["rows"])
+        if call.method == "upsert":
+            rows, merge_on = call.arguments["rows"], call.arguments["merge_on"]
+            return await table.upsert(rows, merge_on=merge_on)
+        if call.method == "preview_insert":
             return extend(
-                preview,
+                await table.preview_insert(call.arguments["rows"]),
+                ConfirmedInsertPreview,
+                confirmation=await self._confirmation("insert", arguments, scope, None),
+            )
+        if call.method == "preview_update":
+            return extend(
+                await table.preview_update(call.arguments["rows"]),
                 ConfirmedUpdatePreview,
                 confirmation=await self._confirmation("update", arguments, scope, None),
+            )
+        if call.method == "preview_upsert":
+            rows, merge_on = call.arguments["rows"], call.arguments["merge_on"]
+            return extend(
+                await table.preview_upsert(rows, merge_on=merge_on),
+                ConfirmedUpsertPreview,
+                confirmation=await self._confirmation("upsert", arguments, scope, None),
             )
         result = await getattr(table, call.method)(**call.arguments)
         if call.method == "count":
@@ -3356,10 +3469,23 @@ class AsyncTableOperation:
         )
         return issue_confirmation(transport.confirmation_key, kind, bound)
 
+    async def _check_matches_in_scope(self, call: Call, scope: WhereExpression) -> None:
+        """Refuse an upsert, or its preview, whose rows match a record outside the scope, which
+        the upsert would otherwise change."""
+        merge_on = call.arguments["merge_on"]
+        keys = [row[merge_on] for row in call.arguments["rows"]]
+        matched = F(merge_on).is_in(keys)
+        table = self._table
+        if await table.count(matched) != await table.count(scope & matched):
+            raise InvalidQueryError(
+                f"Some of these rows match records by {merge_on} that this tool may not use, so "
+                "nothing was done."
+            )
+
     async def _check_confirmation(
         self, arguments: Mapping[str, Any], scope: WhereExpression | None, matching: int | None
     ) -> None:
-        kind: ConfirmationKind = "delete" if self._spec.name == "delete" else "update"
+        kind = PREVIEWED[self._spec.name]
         table_id = (await self._table.info()).id
         transport = self._table._transport  # pyright: ignore[reportPrivateUsage]
         bound = confirmation_binding(
