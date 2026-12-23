@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-23
+
+This release previews inserts and upserts before they run, and lets an operation upsert. It only adds
+things, so code written for 1.0.0 works unchanged.
+
 ### Added
 
 - `Table.preview_insert()` and `Table.preview_upsert()` show what an insert or an upsert would do, without
