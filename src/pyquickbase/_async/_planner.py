@@ -394,8 +394,15 @@ class AsyncPlanner:
         params: dict[str, Any] | None = None,
         json: Any = None,
         parent: _Table | None = None,
+        new_field_on: str | None = None,
     ) -> list[str]:
-        """Why the client's policy would refuse this request, if it would."""
+        """Why the client's policy would refuse this request, if it would. `new_field_on` names a
+        table where the request changes a field this plan makes first, which the policy then knows,
+        as it does once the plan has made it."""
+        bound = self._transport.policy
+        if new_field_on is not None and bound is not None:
+            known = bound._with_created_fields(new_field_on, {_NEW_FIELD_ID: ""})  # pyright: ignore[reportPrivateUsage]
+            self._transport.policy = known
         try:
             self._transport.check_write(
                 method,
@@ -413,6 +420,8 @@ class AsyncPlanner:
                     f"well, and this client's policy doesn't. {message}"
                 )
             return [message]
+        finally:
+            self._transport.policy = bound
         return []
 
     def _named(self, message: str) -> str:
@@ -636,7 +645,11 @@ class AsyncPlanner:
             if change.required is not None or change.unique is not None:
                 # Quickbase sets these in a second request, to the new field.
                 blockers += self._allowed(
-                    "POST", f"/fields/{_NEW_FIELD_ID}", params=params, json={"label": ""}
+                    "POST",
+                    f"/fields/{_NEW_FIELD_ID}",
+                    params=params,
+                    json={"label": ""},
+                    new_field_on=table.id,
                 )
         table.fields.append(
             _Field(
@@ -727,12 +740,18 @@ class AsyncPlanner:
             removed = sorted(set(target.choices) - set(change.choices))
             if removed:
                 warnings.append(await self._removed_choices(table, target, removed))
-        if table.id is not None and target.id is not None:
+        if table.id is not None:
             body: dict[str, Any] = {"label": change.label or target.label}
             if change.formula is not None:
                 body["properties"] = {"formula": change.formula}
+            # A field this plan makes first has no ID yet, and is changed once it's made.
+            planned = target.id is None
             blockers += self._allowed(
-                "POST", f"/fields/{target.id}", params={"tableId": table.id}, json=body
+                "POST",
+                f"/fields/{_NEW_FIELD_ID if planned else target.id}",
+                params={"tableId": table.id},
+                json=body,
+                new_field_on=table.id if planned else None,
             )
         if change.label is not None:
             target.label = change.label
