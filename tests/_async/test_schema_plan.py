@@ -1215,3 +1215,25 @@ async def test_a_lookup_on_a_relationship_with_no_key_field_is_refused_under_a_p
         keyless = replace(relationship, foreign_key_field_id=None)
         with pytest.raises(PolicyRefusedError):
             await table.ensure_lookup_field(keyless, "Total Hours")
+
+
+async def test_a_field_made_earlier_in_a_plan_can_be_changed_later_in_it() -> None:
+    fake = FakeApp()
+    grants = allow.schema([TASKS, PROJECTS], "create_field", "update_field", "lookup", "link")
+    policy = fake.bind(allow.read(tables.all(), fields.all()), grants)
+    changes = [
+        CreateField(table="Tasks", label="Due", type="date"),
+        UpdateField(table="Tasks", field="Due", label="Due Date", required=True),
+        CreateField(table="Tasks", label="Owner", type="text", required=True),
+        CreateLookupField(child_table="Tasks", foreign_key="Project", parent_field="Total Hours"),
+        UpdateField(table="Tasks", field="Project - Total Hours", label="Project Hours"),
+    ]
+    async with client(fake, policy=policy) as qb:
+        app = qb.app(APP)
+        plan = await app.preview_schema_changes(changes)
+        assert not plan.blockers, plan.blockers
+        result = await app.apply_schema_changes(plan)
+    assert len(result.applied) == len(changes)
+    labels = {item["label"]: item for item in fake.fields[TASKS]}
+    assert {"Due Date", "Owner", "Project Hours"} <= set(labels)
+    assert labels["Due Date"]["required"] is True

@@ -2352,6 +2352,7 @@ class Table:
         )
         self._forget_fields(table_id)
         field = parse(field_from_api, payload, "field")
+        self._transport.fields_created(table_id, {field.id: field.label})
         if required is None and unique is None:
             return field
         try:
@@ -2569,7 +2570,10 @@ class Table:
         )
         self._forget_fields(table_id)
         self._forget_fields(parent_id)
-        return parse(relationship_from_api, payload, "relationship")
+        relationship = parse(relationship_from_api, payload, "relationship")
+        made = [(field["id"], field.get("label", "")) for field in _created_fields(payload)]
+        self._transport.fields_created(table_id, dict(made))
+        return relationship
 
     def ensure_field(
         self,
@@ -2736,6 +2740,7 @@ class Table:
             found = self._find_lookup(relationship, target_id)
             if found is None:
                 raise self._created_but_unseen(f"A lookup of field {target_id}")
+            self._transport.fields_created(table_id, {found.id: found.label})
         if label is not None and found.label != label:
             return self.update_field(found.id, label=label)
         return found
@@ -2880,6 +2885,7 @@ class Table:
         created = next((item for item in fields if item.label.casefold() == label.casefold()), None)
         if created is None:
             raise self._created_but_unseen(f"Summary {label!r}")
+        self._transport.fields_created(relationship.parent_table_id, {created.id: created.label})
         return created
 
     def _created_but_unseen(self, what: str) -> QuickbaseError:
@@ -3747,3 +3753,18 @@ class AppOperation:
 
     def __repr__(self) -> str:
         return f"{type(self).__name__}({self._name!r}, app={self._app.id!r})"
+
+
+def _created_fields(payload: Any) -> list[Mapping[str, Any]]:
+    """The fields a new relationship made on the child: its foreign key and lookups."""
+    if not isinstance(payload, Mapping):
+        return []
+    data = cast(Mapping[str, Any], payload)
+    found: list[Mapping[str, Any]] = []
+    key = data.get("foreignKeyField")
+    if isinstance(key, Mapping) and "id" in key:
+        found.append(cast(Mapping[str, Any], key))
+    for item in data.get("lookupFields") or ():
+        if isinstance(item, Mapping) and "id" in item:
+            found.append(cast(Mapping[str, Any], item))
+    return found

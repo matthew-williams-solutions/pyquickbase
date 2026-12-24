@@ -1388,6 +1388,18 @@ class BoundPolicy:
         state["created"] = [*state["created"], [table_id, name]]
         return BoundPolicy._from_state(state, self._custom)
 
+    def _with_created_fields(self, table_id: str, fields: Mapping[int, str]) -> "BoundPolicy":
+        """A copy that knows fields this client just created, so a later step can change them as
+        it could after binding again. A table the policy has no fields for gains none: its fields
+        aren't new to it."""
+        if not fields or table_id not in self._fields:
+            return self
+        state = self._state()
+        known = state["fields"][table_id]
+        for field_id, label in fields.items():
+            known[str(field_id)] = label
+        return BoundPolicy._from_state(state, self._custom)
+
     @property
     def _created_offers(self) -> frozenset[str]:
         """The schema verbs a table this client creates would get."""

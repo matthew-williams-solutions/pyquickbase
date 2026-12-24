@@ -177,6 +177,11 @@ class Transport:
         if self.policy is not None:
             self.policy = self.policy._with_created(table_id, name)  # pyright: ignore[reportPrivateUsage]
 
+    def fields_created(self, table_id: str, fields: Mapping[int, str]) -> None:
+        """Give the client a new policy that knows the fields it just created on a table."""
+        if self.policy is not None:
+            self.policy = self.policy._with_created_fields(table_id, fields)  # pyright: ignore[reportPrivateUsage]
+
     def _limit_rows(self, method: str, path: str, json: Any) -> Any:
         """AND the policy's row limit onto a query or delete."""
         if self.policy is None or path not in ("/records/query", "/records"):

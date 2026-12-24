@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- A schema plan can change a field it makes earlier in the same plan: make it required, rename a lookup
+  it adds, or set a formula on it. The policy refused these as read-only, because the field didn't exist
+  when it was bound. It now knows each field the client makes, as it already knew each table, which is
+  what binding it again would give.
+
 ## [1.1.0] - 2026-12-23
 
 This release previews inserts and upserts before they run, and lets an operation upsert. It only adds
