@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-24
+
+This release fixes one refusal in schema plans. Nothing else changes.
+
 ### Fixed
 
 - A schema plan can change a field it makes earlier in the same plan: make it required, rename a lookup
