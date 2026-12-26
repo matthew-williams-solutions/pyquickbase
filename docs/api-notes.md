@@ -572,6 +572,7 @@ Tested on 2026-11-08 on a temporary table.
 | A `user` field set to a user ID, or `{"id": email}` | Sets that user |
 | **A `user` field set to `{"email": email}`** | **200, and the field is unchanged** |
 | A `multiuser` field set to a list of emails, or one email as text | Sets those users |
+| **A `user` or `multiuser` field set to an email no user has** | **Accepted, and Quickbase adds the address as a new user of the realm**, which `API_GetUserInfo` then finds. Text that isn't an email, such as `not-an-email`, was accepted too, and read back as that text, without making a user. Live API, 2026-12-26 |
 | A `percent` field set to `"0.45"` | Reads as `0.45` |
 | **A `percent` field set to `"1,234.5"` or `"45%"`** | **200, and the field is emptied** |
 

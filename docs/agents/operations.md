@@ -101,7 +101,7 @@ The schema lists only what the client may do, so a model isn't offered a field t
 | `select`, `group_by`, totals | Fields it may return | `allow.read()` |
 | `order_by` | Fields it may sort by | `allow.read()` or [`allow.sort()`](../reference/rules.md#allow-sort) |
 | `limit` | Up to `max_records_per_call`, 100 by default | The policy's `max_paging_depth`, if lower |
-| `records` | Fields the SDK can write, other than formula, lookup, summary, built-in, and user fields | [`allow.insert()`](../reference/rules.md#allow-insert) or [`allow.update()`](../reference/rules.md#allow-update) |
+| `records` | Fields the SDK can write, other than formula, lookup, summary, and built-in fields. User fields only where the policy shows users' email addresses (`user_emails=True`) | [`allow.insert()`](../reference/rules.md#allow-insert) or [`allow.update()`](../reference/rules.md#allow-update) |
 | `report` | Table reports, or summary and chart reports, that can run through the API, by ID. `run()` also takes an ID as a number or a report's exact name, ignoring case, and says which operation runs a report of the other kind | [`allow.report()`](../reference/rules.md#allow-report), and `reports=` |
 | `field`, for files | File fields | [`allow.download()`](../reference/rules.md#allow-download) or [`allow.delete_file()`](../reference/rules.md#allow-delete_file) |
 
@@ -127,6 +127,7 @@ own is asked too, so one that decides each field on its own is offered exactly w
 | Time of day | `HH:MM` or `HH:MM:SS` |
 | Multi-select text | A list of text |
 | File | `{"file_name": ..., "text": ...}`, which uploads the text as a new version |
+| User, or list of users | An email address, or a list of them. Each must already be a Quickbase user's, which `run()` checks first with one lookup per address, as Quickbase would add an address it doesn't know as a new user |
 
 `null` clears a field, except a file field, as Quickbase ignores an empty file value. `max_records_per_write`,
 100 by default, limits how many records one `insert` or `update` may send.

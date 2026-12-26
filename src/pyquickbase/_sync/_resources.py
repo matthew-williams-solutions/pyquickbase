@@ -105,6 +105,7 @@ from .._operations import (
     refused_operation,
     scope_rows,
     unavailable,
+    user_emails,
 )
 from .._optional import require_library
 from .._output import Count, DeletedCount, GroupPage
@@ -178,6 +179,7 @@ from .._writes import (
 )
 from .._xml import (
     APP_SCHEMA,
+    FIND_USER,
     LIST_PAGES,
     READ_PAGE,
     ROLE_INFO,
@@ -3395,6 +3397,8 @@ class TableOperation:
                 )
         if "merge_on" in call.arguments and scope is not None:
             self._check_matches_in_scope(call, scope)
+        if "rows" in call.arguments:
+            self._check_users(call.arguments["rows"])
         if self._spec.context.require_preview:
             self._check_confirmation(arguments, scope, matching)
         if call.report_id is not None:
@@ -3463,6 +3467,20 @@ class TableOperation:
             kind, table_id, arguments, scope, matching, transport.policy_hash
         )
         return issue_confirmation(transport.confirmation_key, kind, bound)
+
+    def _check_users(self, rows: Sequence[Mapping[str, Any]]) -> None:
+        """Refuse an email address no user has, which Quickbase would make a new user of."""
+        allowed = self._spec.context.allowed
+        for email in user_emails(rows, [*allowed.insertable, *allowed.updatable]):
+            try:
+                self._table._transport.xml.call(  # pyright: ignore[reportPrivateUsage]
+                    FIND_USER, "main", {"email": email}, policy_checked=True
+                )
+            except NotFoundError:
+                raise InvalidValueError(
+                    f"No Quickbase user has the email address {email!r}, so nothing was written. "
+                    "Quickbase would add it as a new user."
+                ) from None
 
     def _check_matches_in_scope(self, call: Call, scope: WhereExpression) -> None:
         """Refuse an upsert, or its preview, whose rows match a record outside the scope, which

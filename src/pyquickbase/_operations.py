@@ -69,10 +69,12 @@ _NUMERIC_TYPES = frozenset({"numeric", "currency", "percent", "rating", "duratio
 _DATE_TYPES = frozenset({"date", "timestamp"})
 _RANGE_TYPES = _NUMERIC_TYPES | _DATE_TYPES | {"timeofday", "recordid"}
 _UNGROUPABLE_TYPES = frozenset({"multitext", "multiuser", "file"})
-# The field types a tool writes from JSON: those confirmed writable, with a file sent as text.
-# Users are left out, as a model can't be offered them as choices. Unconfirmed types are read-only.
+# The field types a tool writes from JSON: those confirmed writable, with a file sent as text, and
+# a user as an email address. Unconfirmed types are read-only.
 _JSON_WRITE_TYPES = frozenset(
     {
+        "user",
+        "multiuser",
         "text",
         "text-multiple-choice",
         "text-multi-line",
@@ -94,6 +96,11 @@ _JSON_WRITE_TYPES = frozenset(
         "predecessor",
     }
 )
+_USER_TYPES = frozenset({"user", "multiuser"})
+# Quickbase takes any text for a user, and makes a new user of an address it doesn't know, so a
+# value must look like an email address, and the operation checks that each one is a user's.
+_EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
+_USER_TEXT = "A person's email address. They must already be a Quickbase user."
 # Record ID, date created, date modified, record owner, and last modified by.
 _BUILT_IN_FIELDS = 5
 _TEXT_TYPES = frozenset(
@@ -328,6 +335,17 @@ class _Converter:
             if items is None or not all(isinstance(entry, str) for entry in items):
                 raise InvalidValueError(f"{path} must be a list of text.")
             return items
+        if kind == "user":
+            if not isinstance(value, str) or not _EMAIL.fullmatch(value.strip()):
+                raise InvalidValueError(f"{path} must be a person's email address.")
+            return value.strip()
+        if kind == "multiuser":
+            items = cast(list[Any], value) if isinstance(value, list) else None
+            if items is None or not all(
+                isinstance(entry, str) and _EMAIL.fullmatch(entry.strip()) for entry in items
+            ):
+                raise InvalidValueError(f"{path} must be a list of email addresses.")
+            return [cast(str, entry).strip() for entry in items]
         raise InvalidValueError(f"{path} can't be written by this tool.")  # pragma: no cover
 
 
@@ -395,6 +413,14 @@ def _value_schema(item: Field, description: str | None) -> dict[str, Any]:
             "required": ["file_name", "text"],
             "additionalProperties": False,
             "description": "A new version of the file, from its text.",
+        }
+    elif kind == "user":
+        schema = {"type": ["string", "null"], "description": _USER_TEXT}
+    elif kind == "multiuser":
+        schema = {
+            "type": ["array", "null"],
+            "items": {"type": "string"},
+            "description": "Email addresses of people who are already Quickbase users.",
         }
     else:
         schema = {"type": ["array", "null"], "items": {"type": "string"}}
@@ -1336,7 +1362,10 @@ def allowed_for(
         fields = [item for item in fields if item.id in ids]
     offered = _offered_reports(reports, wanted_reports)
     runnable = [item for item in offered if not item.incomplete]
-    writable = {item.id for item in writable_fields(fields)}
+    # Writing a user by email would confirm whether an address is a user's, so only where emails
+    # are shown.
+    users = policy is None or policy._emails_shown(table_id)  # pyright: ignore[reportPrivateUsage]
+    writable = {item.id for item in writable_fields(fields, users=users)}
     if policy is None:
         readable = tuple(fields)
         result = Allowed(
@@ -1415,13 +1444,30 @@ def _offered_reports(
     return [by_id[ref] for ref in wanted]
 
 
-def writable_fields(fields: Sequence[Field]) -> list[Field]:
-    """Fields a tool can write from JSON: writable, and of a type JSON can carry."""
+def writable_fields(fields: Sequence[Field], *, users: bool = True) -> list[Field]:
+    """Fields a tool can write from JSON: writable, and of a type JSON can carry. Without
+    `users`, user fields are left out."""
     return [
         item
         for item in fields
-        if item.mode is None and item.id > _BUILT_IN_FIELDS and item.type in _JSON_WRITE_TYPES
+        if item.mode is None
+        and item.id > _BUILT_IN_FIELDS
+        and item.type in _JSON_WRITE_TYPES
+        and (users or item.type not in _USER_TYPES)
     ]
+
+
+def user_emails(rows: Sequence[Mapping[str, Any]], fields: Sequence[Field]) -> list[str]:
+    """The email addresses rows write to user fields, each once, in order."""
+    labels = {item.label for item in fields if item.type in _USER_TYPES}
+    found: dict[str, str] = {}
+    for row in rows:
+        for label, value in row.items():
+            if label not in labels or value is None:
+                continue
+            for email in cast(list[str], value) if isinstance(value, list) else [value]:
+                found.setdefault(email.casefold(), email)
+    return list(found.values())
 
 
 def unavailable(name: TableOperationName, allowed: Allowed, formula: str | None) -> str | None:

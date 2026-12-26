@@ -121,7 +121,7 @@ def test_every_operation_has_a_valid_schema() -> None:
 def test_without_limits_every_visible_field_is_offered_where_it_can_be() -> None:
     limits = allowed()
     assert labels(limits.readable) == labels(FIELDS)
-    # Formula, built-in, and user fields can't be written from JSON.
+    # Formula and built-in fields can't be written from JSON.
     assert labels(limits.insertable) == [
         "Title",
         "Status",
@@ -131,6 +131,7 @@ def test_without_limits_every_visible_field_is_offered_where_it_can_be() -> None
         "Done",
         "Tags",
         "Attachment",
+        "Owner",
     ]
     assert labels(limits.downloadable) == ["Attachment"]
     assert [item.id for item in limits.reports] == ["1"]
@@ -439,7 +440,8 @@ def test_insert_schema_requires_required_fields() -> None:
     ("record", "match"),
     [
         ({"Doubled": 1}, "may not write"),
-        ({"Owner": "a@example.com"}, "may not write"),
+        ({"Owner": "someone"}, "a person's email address"),
+        ({"Owner": ["a@example.com"]}, "a person's email address"),
         ({"Hours": "8"}, "must be a number"),
         ({"Hours": True}, "must be a number"),
         ({"Hours": float("nan")}, "finite"),

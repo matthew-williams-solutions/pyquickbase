@@ -60,8 +60,9 @@ def test_tools_write_only_confirmed_types() -> None:
     assert {item.type for item in writable_fields(fields)} == {
         "text", "text-multiple-choice", "text-multi-line", "rich-text", "numeric", "currency",
         "rating", "percent", "multitext", "email", "url", "duration", "date", "timestamp",
-        "timeofday", "checkbox", "phone", "file", "predecessor",
+        "timeofday", "checkbox", "phone", "file", "predecessor", "user", "multiuser",
     }  # fmt: skip
+    assert not {item.type for item in writable_fields(fields, users=False)} & {"user", "multiuser"}
 
 
 def test_built_in_fields_end_at_five() -> None:
