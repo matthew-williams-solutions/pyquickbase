@@ -57,6 +57,14 @@ def test_known_functions_are_allowed_in_any_case() -> None:
     check_formula("IF(IsNull([Hours]), 0, Round([Hours], 0.5)) & ToText(Today())", ["Hours"])
 
 
+def test_email_functions_are_allowed_only_when_asked() -> None:
+    check_formula("UserToEmail([Owner]) & UserListToEmails([Team])", ["Owner", "Team"], emails=True)
+    with pytest.raises(PolicyRefusedError, match=r"calls UserToEmail\(\)"):
+        check_formula("UserToEmail([Owner])", ["Owner"])
+    with pytest.raises(PolicyRefusedError, match=r"calls UserToID\(\)"):
+        check_formula("UserToID([Owner])", ["Owner"], emails=True)
+
+
 @given(st.text(max_size=60))
 def test_any_text_is_read_or_refused_never_crashes(formula: str) -> None:
     with contextlib.suppress(PolicyRefusedError):
