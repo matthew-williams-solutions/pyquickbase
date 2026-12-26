@@ -12,7 +12,7 @@ from dataclasses import dataclass
 
 from ._bound import BoundPolicy, derived_refusal
 from ._decision import NamedItem, PolicyVerb
-from ._formula import check_formula, field_id_reference
+from ._formula import EMAIL_FUNCTIONS, check_formula, field_id_reference
 from ._models import Field
 from ._query import where_field_ids
 
@@ -48,8 +48,8 @@ def check_formula_against(
     emails_shown: bool,
     table: NamedItem | None = None,
 ) -> None:
-    """Refuse a formula that names a field that isn't readable, or a user field when the client
-    hides users' email addresses, which a formula can turn a user into.
+    """Refuse a formula that names a field that isn't readable, or, when the client hides users'
+    email addresses, a user field, which a formula can turn into one, or a function that shows one.
 
     Raises:
         PolicyRefusedError: The message says which field or function.
@@ -59,9 +59,24 @@ def check_formula_against(
         formula,
         [item.label for item in shown],
         [item.id for item in shown if item.id is not None],
+        emails=True,
     )
     if emails_shown:
         return
+    calls = sorted(
+        {
+            name.lower(): name for name in parts.functions if name.lower() in EMAIL_FUNCTIONS
+        }.values(),
+        key=str.lower,
+    )
+    if calls:
+        raise derived_refusal(
+            "formula",
+            f"The formula calls {', '.join(name + '()' for name in calls)}, which shows a user's "
+            "email address, and this client hides them",
+            table=table,
+            hint="allow.read(..., user_emails=True)",
+        )
     users = [item for item in shown if item.type in _USER_TYPES]
     labels = {item.label.casefold() for item in users}
     ids = {item.id for item in users}
