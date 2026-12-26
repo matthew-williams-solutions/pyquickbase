@@ -6,9 +6,9 @@ policy hides, other than by the policy's names-only view, and it checks each cha
 policy without sending it.
 """
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from .._bound import BoundPolicy
 from .._derived import (
@@ -23,6 +23,7 @@ from .._formula import field_id_reference, formula_parts, unsafe_functions
 from .._models import RECORD_ID_FIELD, Field, FieldIndex, Relationship, TableInfo
 from .._query import F, compile_where, where_field_ids
 from .._schema_plan import (
+    FIELD_SETTINGS,
     SUMMARY_FUNCTIONS,
     CreateField,
     CreateLookupField,
@@ -45,6 +46,9 @@ from .._schema_plan import (
     change_risk,
     fingerprint,
     quickbase_function,
+    setting_misfits,
+    setting_properties,
+    setting_value,
     summary_function,
 )
 from .._xml import SET_KEY_FIELD
@@ -83,6 +87,7 @@ class _Field:
     unique: bool = False
     choices: tuple[str, ...] = ()
     help_text: str = ""
+    properties: Mapping[str, Any] = field(default_factory=dict[str, Any])
     foreign_key: bool = False
     lookup: tuple[int | None, int | None] | None = None
     # The foreign key, the child's field (0 for a count), the function, and the filter.
@@ -110,6 +115,7 @@ class _Field:
             unique=item.unique,
             choices=item.choices,
             help_text=item.help_text,
+            properties=dict(cast(Mapping[str, Any], item.raw.get("properties") or {})),
             foreign_key=item.is_foreign_key,
             lookup=lookup,
             summary=summary,
@@ -621,8 +627,9 @@ class AsyncPlanner:
             required=(None, change.required),
             unique=(None, change.unique),
             help_text=(None, change.help_text),
+            **{name: (None, getattr(change, name)) for name in FIELD_SETTINGS},
         )
-        blockers: list[str] = []
+        blockers = setting_misfits(change, change.type, formula=change.formula is not None)
         warnings = _lookalikes(table, change.label)
         if change.required and (await self._count(table, None) or 0) > 0:
             blockers.append(
@@ -638,8 +645,11 @@ class AsyncPlanner:
             blockers.append(_HIDDEN_LABEL)
         if table.id is not None:
             body: dict[str, Any] = {"label": change.label, "fieldType": change.type}
+            properties = setting_properties(change)
             if change.formula is not None:
-                body["properties"] = {"formula": change.formula}
+                properties["formula"] = change.formula
+            if properties:
+                body["properties"] = properties
             params = {"tableId": table.id}
             blockers += self._allowed("POST", "/fields", params=params, json=body)
             if change.required is not None or change.unique is not None:
@@ -661,6 +671,7 @@ class AsyncPlanner:
                 required=bool(change.required),
                 unique=bool(change.unique),
                 choices=change.choices or (),
+                properties=setting_properties(change),
             )
         )
         sources = () if change.formula is None else self._formula_sources(table, change.formula)
@@ -700,11 +711,15 @@ class AsyncPlanner:
             required=(target.required, change.required),
             unique=(target.unique, change.unique),
             help_text=(target.help_text, change.help_text),
+            **{
+                name: (setting_value(name, target.properties), getattr(change, name))
+                for name in FIELD_SETTINGS
+            },
         )
         name = f'"{target.label}" on {table.name}'
         if not settings:
             return self._result(change, "already_done", f"{name} already has these settings.")
-        blockers: list[str] = []
+        blockers = setting_misfits(change, target.type, formula=target.mode is not None)
         warnings: list[str] = []
         if change.label is not None:
             other = table.field(change.label)
@@ -742,8 +757,11 @@ class AsyncPlanner:
                 warnings.append(await self._removed_choices(table, target, removed))
         if table.id is not None:
             body: dict[str, Any] = {"label": change.label or target.label}
+            properties = setting_properties(change)
             if change.formula is not None:
-                body["properties"] = {"formula": change.formula}
+                properties["formula"] = change.formula
+            if properties:
+                body["properties"] = properties
             # A field this plan makes first has no ID yet, and is changed once it's made.
             planned = target.id is None
             blockers += self._allowed(
@@ -757,6 +775,7 @@ class AsyncPlanner:
             target.label = change.label
         if change.formula is not None:
             target.formula = change.formula
+        target.properties = {**target.properties, **setting_properties(change)}
         return self._result(
             change, "ready", f"Change {name}.", settings=settings, warnings=warnings,
             blockers=blockers, link=await self._link(table),
@@ -1319,6 +1338,7 @@ async def _apply(app: "AsyncApp", change: SchemaChange) -> None:
             unique=change.unique,
             help_text=change.help_text,
             formula=change.formula,
+            properties=setting_properties(change) or None,
         )
     elif isinstance(change, UpdateField):
         await app.table(change.table).update_field(
@@ -1328,7 +1348,11 @@ async def _apply(app: "AsyncApp", change: SchemaChange) -> None:
             unique=change.unique,
             help_text=change.help_text,
             formula=change.formula,
-            properties=None if change.choices is None else {"choices": list(change.choices)},
+            properties={
+                **({} if change.choices is None else {"choices": list(change.choices)}),
+                **setting_properties(change),
+            }
+            or None,
         )
     elif isinstance(change, DeleteField):
         await app.table(change.table).delete_fields(change.field)

@@ -169,6 +169,24 @@ def _change_schemas(allowed: SchemaAllowed) -> list[dict[str, Any]]:
         "unique": _flag("Whether every record must have a different value."),
         "help_text": {"type": "string", "description": "New help text."},
     }
+    settings: dict[str, Any] = {
+        "default": {
+            "type": ["string", "number", "boolean"],
+            "description": "The value a new record starts with. Empty text removes it.",
+        },
+        "default_today": _flag("Whether a new record starts with today. Date fields."),
+        "default_current_user": _flag("Whether it starts with who adds the record. User fields."),
+        "allow_new_choices": _flag("Whether people may add choices. Choice fields."),
+        "decimal_places": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Decimal places shown. Number fields.",
+        },
+        "thousands_separators": _flag("Whether numbers show separators, as in 1,000."),
+        "blank_is_zero": _flag("Whether calculations count an empty number as 0."),
+    }
+    create_field.update(settings)
+    update_field.update(settings)
     if allowed.formulas:
         unsafe = " and ".join(sorted(UNSAFE_FORMULA_TYPES))
         formula = _text(

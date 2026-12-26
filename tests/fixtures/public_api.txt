@@ -250,13 +250,20 @@ class ConfigurationError(QuickbaseError, ValueError)
     property doc_url -> str
 class CreateField(object)
     def __eq__(self, other)
-    def __init__(self, *, table: str, label: str, type: str, choices: tuple[str, ...] | None = None, required: bool | None = None, unique: bool | None = None, help_text: str | None = None, formula: str | None = None) -> None
+    def __init__(self, *, table: str, label: str, type: str, choices: tuple[str, ...] | None = None, required: bool | None = None, unique: bool | None = None, help_text: str | None = None, formula: str | None = None, default: str | None = None, default_today: bool | None = None, default_current_user: bool | None = None, allow_new_choices: bool | None = None, decimal_places: int | None = None, thousands_separators: bool | None = None, blank_is_zero: bool | None = None) -> None
+    field allow_new_choices: bool | None
+    field blank_is_zero: bool | None
     field choices: tuple[str, ...] | None
+    field decimal_places: int | None
+    field default: str | None
+    field default_current_user: bool | None
+    field default_today: bool | None
     field formula: str | None
     field help_text: str | None
     field label: str
     field required: bool | None
     field table: str
+    field thousands_separators: bool | None
     field type: str
     field unique: bool | None
 class CreateLookupField(object)
@@ -832,14 +839,21 @@ class UnsupportedReportError(QuickbaseError)
     property doc_url -> str
 class UpdateField(object)
     def __eq__(self, other)
-    def __init__(self, *, table: str, field: str | int, label: str | None = None, choices: tuple[str, ...] | None = None, required: bool | None = None, unique: bool | None = None, help_text: str | None = None, formula: str | None = None) -> None
+    def __init__(self, *, table: str, field: str | int, label: str | None = None, choices: tuple[str, ...] | None = None, required: bool | None = None, unique: bool | None = None, help_text: str | None = None, formula: str | None = None, default: str | None = None, default_today: bool | None = None, default_current_user: bool | None = None, allow_new_choices: bool | None = None, decimal_places: int | None = None, thousands_separators: bool | None = None, blank_is_zero: bool | None = None) -> None
+    field allow_new_choices: bool | None
+    field blank_is_zero: bool | None
     field choices: tuple[str, ...] | None
+    field decimal_places: int | None
+    field default: str | None
+    field default_current_user: bool | None
+    field default_today: bool | None
     field field: str | int
     field formula: str | None
     field help_text: str | None
     field label: str | None
     field required: bool | None
     field table: str
+    field thousands_separators: bool | None
     field unique: bool | None
 class UpdatePreview(object)
     def __eq__(self, other)
