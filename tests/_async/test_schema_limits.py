@@ -250,6 +250,8 @@ async def test_a_formula_may_use_readable_fields() -> None:
         ("[Missing]", r"uses \[Missing\]"),
         ('GetRecords("{3.GT.0}")', r"calls GetRecords\(\)"),
         ("ToText([Owner])", "a user field"),
+        ("UserToEmail(User())", r"calls UserToEmail\(\), which shows a user's email address"),
+        ('IsUserEmail("a@example.com")', r"calls IsUserEmail\(\)"),
     ],
 )
 async def test_a_formula_that_could_show_more_is_refused(formula: str, match: str) -> None:
@@ -266,6 +268,17 @@ async def test_a_user_field_is_fine_when_emails_are_shown() -> None:
     async with client(fake, policy=bind(*reads(user_emails=True), ANY_SCHEMA)) as qb:
         await qb.app(APP).table("Tasks").create_field("Who", "text", formula="ToText([Owner])")
     assert len(fake.writes()) == 1
+
+
+async def test_email_functions_are_fine_when_emails_are_shown() -> None:
+    fake = Fake()
+    async with client(fake, policy=bind(*reads(user_emails=True), ANY_SCHEMA)) as qb:
+        tasks = qb.app(APP).table("Tasks")
+        await tasks.create_field("Owner Email", "email", formula="UserToEmail([Owner])")
+        await tasks.create_field("Mine", "checkbox", formula='IsUserEmail("a@example.com")')
+        with pytest.raises(PolicyRefusedError, match=r"calls GetRecords\(\)"):
+            await tasks.create_field("Count", "numeric", formula='Size(GetRecords("{3.GT.0}"))')
+    assert len(fake.writes()) == 2
 
 
 async def test_a_formula_without_a_policy_isnt_checked() -> None:

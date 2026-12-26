@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- A formula may call `UserToEmail()`, `UserListToEmails()` or `IsUserEmail()` where the policy shows users'
+  email addresses (`user_emails=True`). Elsewhere it's still refused, now saying it would show an email
+  address, with that setting as the hint.
+
 ## [1.1.1] - 2026-12-24
 
 This release fixes one refusal in schema plans. Nothing else changes.

@@ -21,8 +21,8 @@ from .errors import PolicyRefusedError
 # written like calls. Size() only counts a list it's given, and the aggregates read a record list
 # only from a query function, which is left out. Left out on purpose: the query functions,
 # GetRecord(), GetRecordByUniqueField(), GetRecords(), GetFieldValues(), SumValues(), and StDev(),
-# which read other records; UserToEmail(), UserListToEmails(), and IsUserEmail(), which reveal or
-# confirm an email address a policy can hide; UserToID() and UserListToIDs(); GetFieldProperty(),
+# which read other records; the EMAIL_FUNCTIONS below, allowed only where users' email addresses
+# are shown; UserToID() and UserListToIDs(); GetFieldProperty(),
 # which reads field settings; GetAccessKey(), which reads the page's address; and AppID(), Dbid(),
 # and URLRoot(), which describe the app and realm rather than the record.
 SAFE_FUNCTIONS = frozenset(
@@ -153,6 +153,10 @@ SAFE_FUNCTIONS = frozenset(
     ]
 )
 
+# Functions that reveal or confirm a user's email address, allowed only where the client already
+# shows them.
+EMAIL_FUNCTIONS = frozenset({"usertoemail", "userlisttoemails", "isuseremail"})
+
 _IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _FIELD_ID_REFERENCE = re.compile(r"_FID_([1-9][0-9]*)", re.IGNORECASE)
 
@@ -232,12 +236,13 @@ def _unreadable(reason: str) -> PolicyRefusedError:
     return refused_formula(f"The formula can't be checked, as {reason}")
 
 
-def unsafe_functions(parts: FormulaParts) -> list[str]:
+def unsafe_functions(parts: FormulaParts, *, emails: bool = False) -> list[str]:
     """The functions a formula calls that aren't known to stay on the record's own values, each
-    once, as first written."""
+    once, as first written. With `emails`, the ones that show users' email addresses are safe."""
+    allowed = SAFE_FUNCTIONS | EMAIL_FUNCTIONS if emails else SAFE_FUNCTIONS
     found: dict[str, str] = {}
     for name in sorted(parts.functions):
-        if name.lower() not in SAFE_FUNCTIONS:
+        if name.lower() not in allowed:
             found.setdefault(name.lower(), name)
     return sorted(found.values(), key=str.lower)
 
@@ -264,9 +269,14 @@ def unreadable_fields(
 
 
 def check_formula(
-    formula: str, readable_labels: Iterable[str], readable_ids: Iterable[int] = ()
+    formula: str,
+    readable_labels: Iterable[str],
+    readable_ids: Iterable[int] = (),
+    *,
+    emails: bool = False,
 ) -> FormulaParts:
-    """Refuse a formula unless it only reads these fields, with functions known to be safe.
+    """Refuse a formula unless it only reads these fields, with functions known to be safe. With
+    `emails`, the functions that show users' email addresses are safe too.
 
     Raises:
         PolicyRefusedError: It references another field, calls a function that isn't on the list,
@@ -280,7 +290,7 @@ def check_formula(
             f"The formula uses {names}, which this client can't read, or which doesn't exist, so "
             "a field showing its result would reveal it"
         )
-    unknown = unsafe_functions(parts)
+    unknown = unsafe_functions(parts, emails=emails)
     if unknown:
         raise refused_formula(
             f"The formula calls {', '.join(name + '()' for name in unknown)}, which this client "
