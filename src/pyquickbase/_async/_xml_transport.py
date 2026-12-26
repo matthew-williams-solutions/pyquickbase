@@ -38,12 +38,22 @@ class AsyncXmlTransport:
             raise PolicyRefusedError(decision)
 
     async def call(
-        self, call: XmlCall, target: str, fields: Mapping[str, str | int] | None = None
+        self,
+        call: XmlCall,
+        target: str,
+        fields: Mapping[str, str | int] | None = None,
+        *,
+        policy_checked: bool = False,
     ) -> Element:
-        """Send one call and return its parsed response, or raise the matching error."""
+        """Send one call and return its parsed response, or raise the matching error.
+
+        `policy_checked` is for a call the SDK makes to check a request the policy already allowed,
+        such as that an address written to a user field is a user's, so the policy isn't asked.
+        """
         transport = self._transport
         url = target_url(transport.realm, transport.base_url, target)
-        self.check(call, target)
+        if not policy_checked:
+            self.check(call, target)
         response = await transport.send_with_retries(
             "POST",
             url,

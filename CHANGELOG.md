@@ -13,6 +13,8 @@ All notable changes to this project are documented here. The format follows
   `thousands_separators`, and `blank_is_zero`. A preview shows each one's change, says a setting
   already set needs no change, and blocks one that doesn't fit the field's type. The schema operations
   offer them too.
+- Operations write user fields, by email address, where the policy shows users' email addresses. `run()`
+  checks each address is a user's first, as Quickbase would add an address it doesn't know as a new user.
 
 ### Changed
 
