@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-26
+
+This release lets schema plans set field defaults and display settings, lets operations write user
+fields by email, and lets formulas show emails where the policy already does.
+
 ### Added
 
 - `CreateField` and `UpdateField` take a field's default and display settings by name: `default`,
