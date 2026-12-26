@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `CreateField` and `UpdateField` take a field's default and display settings by name: `default`,
+  `default_today`, `default_current_user`, `allow_new_choices`, `decimal_places`,
+  `thousands_separators`, and `blank_is_zero`. A preview shows each one's change, says a setting
+  already set needs no change, and blocks one that doesn't fit the field's type. The schema operations
+  offer them too.
+
 ### Changed
 
 - A formula may call `UserToEmail()`, `UserListToEmails()` or `IsUserEmail()` where the policy shows users'

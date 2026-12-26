@@ -60,6 +60,86 @@ FIELD_TYPES = (
 )  # fmt: skip
 """The field types `create_field()` takes. `datetime` makes a `timestamp` field."""
 
+NUMBER_TYPES = frozenset({"numeric", "currency", "percent"})
+CHOICE_TYPES = frozenset({"text-multiple-choice", "multitext"})
+
+
+@dataclass(frozen=True, slots=True)
+class FieldSetting:
+    """A field setting a plan offers by name, and the Quickbase property it sets.
+
+    Attributes:
+        property: Quickbase's name for it.
+        types: The field types it fits, or None for every type that isn't a formula.
+        what: What it is, for messages.
+    """
+
+    property: str
+    types: frozenset[str] | None
+    what: str
+
+
+# Each was set and read back live on 2026-12-26. A number field starts with blankIsZero on and
+# commaStart 4, and commaStart 0 turns separators off. defaultValue "_curuser_" is kept but does
+# nothing: a user field starts with the person adding a record through defaultKind current_user.
+FIELD_SETTINGS: dict[str, FieldSetting] = {
+    "default": FieldSetting("defaultValue", None, "A default value"),
+    "default_today": FieldSetting("defaultToday", frozenset({"date"}), "Today as the default"),
+    "default_current_user": FieldSetting(
+        "defaultKind", frozenset({"user"}), "The current user as the default"
+    ),
+    "allow_new_choices": FieldSetting("allowNewChoices", CHOICE_TYPES, "Allowing new choices"),
+    "decimal_places": FieldSetting("decimalPlaces", NUMBER_TYPES, "Decimal places"),
+    "thousands_separators": FieldSetting("commaStart", NUMBER_TYPES, "Thousands separators"),
+    "blank_is_zero": FieldSetting("blankIsZero", NUMBER_TYPES, "Treating blank as zero"),
+}
+"""The settings `CreateField` and `UpdateField` take by name, beyond their own."""
+
+
+def setting_value(name: str, properties: Mapping[str, Any]) -> Any:
+    """A setting as a plan names it, from a field's Quickbase properties, or None if unset."""
+    value = properties.get(FIELD_SETTINGS[name].property)
+    if name == "default":
+        return "" if value is None else str(value)
+    if name == "default_current_user":
+        return value == "current_user"
+    if name == "thousands_separators":
+        return None if value is None else bool(value)
+    if name == "decimal_places":
+        return value
+    return None if value is None else bool(value)
+
+
+def setting_properties(change: Any) -> dict[str, Any]:
+    """The Quickbase properties a change's settings set, from `FIELD_SETTINGS`."""
+    found: dict[str, Any] = {}
+    for name, setting in FIELD_SETTINGS.items():
+        value = getattr(change, name)
+        if value is None:
+            continue
+        if name == "default_current_user":
+            value = "current_user" if value else "none"
+        elif name == "thousands_separators":
+            value = 4 if value else 0
+        found[setting.property] = value
+    return found
+
+
+def setting_misfits(change: Any, field_type: str, *, formula: bool) -> list[str]:
+    """Why a change's settings don't fit the field, one reason each."""
+    found: list[str] = []
+    for name, setting in FIELD_SETTINGS.items():
+        if getattr(change, name) is None:
+            continue
+        if setting.types is None:
+            if formula:
+                found.append(f"{setting.what} doesn't fit a formula field, which calculates it.")
+        elif field_type not in setting.types:
+            kinds = ", ".join(sorted(setting.types))
+            found.append(f"{setting.what} only fits a field of type {kinds}, not {field_type}.")
+    return found
+
+
 FieldRefValue = str | int
 
 
@@ -124,6 +204,15 @@ class CreateField:
         unique: Whether each record must have a different value.
         help_text: The help shown beside it on forms.
         formula: Makes it a formula field, calculated from the record's other fields.
+        default: The value a new record starts with, as text, such as `Open`, `5`, or `1` for a
+            checked checkbox.
+        default_today: Whether a new record starts with today's date. Date fields only.
+        default_current_user: Whether a new record starts with the person who adds it. User
+            fields only.
+        allow_new_choices: Whether people may add their own choices. Choice fields only.
+        decimal_places: How many decimal places a number shows. Number fields only.
+        thousands_separators: Whether a number shows separators, such as 1,000. Number fields only.
+        blank_is_zero: Whether calculations treat an empty number as 0. Number fields only.
     """
 
     table: str
@@ -134,6 +223,13 @@ class CreateField:
     unique: bool | None = None
     help_text: str | None = None
     formula: str | None = None
+    default: str | None = None
+    default_today: bool | None = None
+    default_current_user: bool | None = None
+    allow_new_choices: bool | None = None
+    decimal_places: int | None = None
+    thousands_separators: bool | None = None
+    blank_is_zero: bool | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -149,6 +245,15 @@ class UpdateField:
         unique: Whether each record must have a different value.
         help_text: New help text.
         formula: A new formula, for a formula field only.
+        default: The value a new record starts with, as text, such as `Open`, `5`, or `1` for a
+            checked checkbox. Empty text removes it.
+        default_today: Whether a new record starts with today's date. Date fields only.
+        default_current_user: Whether a new record starts with the person who adds it. User
+            fields only.
+        allow_new_choices: Whether people may add their own choices. Choice fields only.
+        decimal_places: How many decimal places a number shows. Number fields only.
+        thousands_separators: Whether a number shows separators, such as 1,000. Number fields only.
+        blank_is_zero: Whether calculations treat an empty number as 0. Number fields only.
     """
 
     table: str
@@ -159,6 +264,13 @@ class UpdateField:
     unique: bool | None = None
     help_text: str | None = None
     formula: str | None = None
+    default: str | None = None
+    default_today: bool | None = None
+    default_current_user: bool | None = None
+    allow_new_choices: bool | None = None
+    decimal_places: int | None = None
+    thousands_separators: bool | None = None
+    blank_is_zero: bool | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -405,9 +517,31 @@ def normalize_change(data: Mapping[str, Any]) -> dict[str, Any]:
     return found
 
 
+_NOT_FLAGS = frozenset({"default", "decimal_places"})
+
+
+def _default_text(value: Any, what: str) -> str:
+    if isinstance(value, bool):
+        return "1" if value else "0"
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, float):
+        return str(int(value)) if value.is_integer() else str(value)
+    if not isinstance(value, str):
+        raise InvalidValueError(f"{what} must be text, a number, or true or false.")
+    return value
+
+
 def _read_value(change_type: type[Any], name: str, value: Any, what: str) -> Any:
-    if name in ("required", "unique"):
+    if name in ("required", "unique") or (name in FIELD_SETTINGS and name not in _NOT_FLAGS):
         return _require(value, what, allowed=(bool,))
+    if name == "default":
+        return _default_text(value, what)
+    if name == "decimal_places":
+        _require(value, what, allowed=(int,))
+        if value < 0:
+            raise InvalidValueError(f"{what} can't be below 0.")
+        return value
     if name == "choices":
         if not isinstance(value, list) or not all(isinstance(item, str) for item in value):  # pyright: ignore[reportUnknownVariableType]
             raise InvalidValueError(f"{what} must be a list of text.")

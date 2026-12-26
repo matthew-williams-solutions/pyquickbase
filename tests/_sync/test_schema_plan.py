@@ -1221,3 +1221,64 @@ def test_a_field_made_earlier_in_a_plan_can_be_changed_later_in_it() -> None:
     labels = {item["label"]: item for item in fake.fields[TASKS]}
     assert {"Due Date", "Owner", "Project Hours"} <= set(labels)
     assert labels["Due Date"]["required"] is True
+
+
+def test_a_plan_sets_defaults_choices_and_number_display() -> None:
+    fake = FakeApp()
+    grants = allow.schema([TASKS], "create_field", "update_field")
+    policy = fake.bind(allow.read(tables.all(), fields.all()), grants)
+    changes = [
+        CreateField(table="Tasks", label="Stage", type="text-multiple-choice", choices=("A", "B"),
+                    default="A", allow_new_choices=False),
+        CreateField(table="Tasks", label="Start", type="date", default_today=True),
+        CreateField(table="Tasks", label="Owner", type="user", default_current_user=True),
+        UpdateField(table="Tasks", field="Hours", decimal_places=2, thousands_separators=False,
+                    blank_is_zero=False, default="0"),
+        UpdateField(table="Tasks", field="Start", default_today=False),
+    ]  # fmt: skip
+    with client(fake, policy=policy) as qb:
+        app = qb.app(APP)
+        plan = app.preview_schema_changes(changes)
+        assert not plan.blockers, plan.blockers
+        assert plan.changes[3].settings["decimal_places"].after == 2
+        assert plan.changes[4].settings["default_today"].before is True
+        app.apply_schema_changes(plan)
+    props = {item["label"]: item.get("properties", {}) for item in fake.fields[TASKS]}
+    assert props["Stage"] == {"choices": ["A", "B"], "defaultValue": "A", "allowNewChoices": False}
+    assert props["Start"] == {"defaultToday": False}
+    assert props["Owner"] == {"defaultKind": "current_user"}
+    assert props["Hours"] == {
+        "decimalPlaces": 2, "commaStart": 0, "blankIsZero": False, "defaultValue": "0"
+    }  # fmt: skip
+
+
+def test_a_setting_a_field_already_has_is_no_change() -> None:
+    fake = FakeApp()
+    hours = next(item for item in fake.fields[TASKS] if item["label"] == "Hours")
+    hours["properties"] = {"commaStart": 4, "blankIsZero": True}
+    with client(fake) as qb:
+        plan = qb.app(APP).preview_schema_changes(
+            [UpdateField(table="Tasks", field="Hours", thousands_separators=True, default="")]
+        )
+    assert plan.changes[0].status == "already_done"
+
+
+@pytest.mark.parametrize(
+    ("change", "match"),
+    [
+        (CreateField(table="Tasks", label="N", type="text", decimal_places=2),
+         "Decimal places only fits a field of type currency, numeric, percent, not text"),
+        (CreateField(table="Tasks", label="N", type="numeric", formula="1", default="2"),
+         "A default value doesn't fit a formula field"),
+        (UpdateField(table="Tasks", field="Code", default_current_user=True),
+         "The current user as the default only fits a field of type user"),
+        (UpdateField(table="Tasks", field="Double", blank_is_zero=True, default="1"),
+         "A default value doesn't fit a formula field"),
+    ],
+)  # fmt: skip
+def test_a_setting_that_doesnt_fit_the_field_blocks_the_plan(change: Any, match: str) -> None:
+    fake = FakeApp()
+    with client(fake) as qb:
+        plan = qb.app(APP).preview_schema_changes([change])
+    assert any(match in item for item in plan.blockers), plan.blockers
+    assert not fake.writes()

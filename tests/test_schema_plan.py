@@ -155,3 +155,26 @@ def test_help_text_is_kept_as_written() -> None:
     )
     assert isinstance(change, UpdateField)
     assert change.help_text == "Text."
+
+
+def test_settings_are_read_from_json() -> None:
+    found = change_from_json(
+        {"action": "update_field", "table": "Tasks", "field": "Hours", "default": 5,
+         "decimal_places": 1, "thousands_separators": True}
+    )  # fmt: skip
+    assert isinstance(found, UpdateField)
+    assert (found.default, found.decimal_places, found.thousands_separators) == ("5", 1, True)
+    for value, default in ((True, "1"), (False, "0"), (2.5, "2.5"), (3.0, "3"), ("", "")):
+        made = change_from_json(
+            {"action": "update_field", "table": "T", "field": 1, "default": value}
+        )
+        assert isinstance(made, UpdateField)
+        assert made.default == default
+    for bad, match in (
+        ({"decimal_places": -1}, "can't be below 0"),
+        ({"decimal_places": 1.5}, "must be int"),
+        ({"blank_is_zero": "yes"}, "must be bool"),
+        ({"default": ["a"]}, "must be text, a number"),
+    ):
+        with pytest.raises(InvalidValueError, match=match):
+            change_from_json({"action": "update_field", "table": "T", "field": 1, **bad})
