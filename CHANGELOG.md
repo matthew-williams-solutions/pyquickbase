@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-26
+
+This release reads field settings back, sets more of them in schema plans, and writes addresses by
+their parts. It also fixes schema plans on clients with a policy, which saw every setting as unset.
+
 ### Added
 
 - `Field` reads a field's settings back: `default`, `default_today`, `default_current_user`,
