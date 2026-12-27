@@ -74,6 +74,7 @@ TITLES: dict[str, str] = {
     "App.preview_schema_changes": "Preview schema changes",
     "App.apply_schema_changes": "Apply schema changes",
     "App.operation": "Make an app tool for a model",
+    "App.update_info": "Change the app's name, description, or variables",
     "App.copy": "Copy the app",
     "App.drop": "Delete the app",
     "Report.run": "Run a report",
@@ -292,6 +293,8 @@ NOT_RUN_LIVE = {
     "tests/_async/live/test_sdk.py tests this method.",
     "quickbase/create_app": "It makes a lasting app. tests/_async/live/test_apps.py tests this "
     "method, and deletes what it makes.",
+    "app/update_info": "It would change the test app. tests/_async/live/test_apps.py tests this "
+    "method on an app it makes.",
     "app/copy": "It makes a lasting app. tests/_async/live/test_apps.py tests this method, and "
     "deletes what it makes.",
     "app/drop": "It would delete the test app. tests/_async/live/test_apps.py tests this method "
@@ -743,7 +746,7 @@ PAGES = (
     Page(
         "Apps",
         "apps",
-        "Find, create, copy, and delete apps, and see and change who has which role.",
+        "Find, create, change, copy, and delete apps, and see and change who has which role.",
         (
             Group(
                 "Find an app",
@@ -752,10 +755,10 @@ PAGES = (
                 ("App", "Quickbase.apps", "App.id", "App.info", "AppListing", "AppInfo"),
             ),
             Group(
-                "Create, copy, and delete apps",
+                "Create, change, copy, and delete apps",
                 "create-copy-delete",
                 _APPS,
-                ("Quickbase.create_app", "App.copy", "App.drop"),
+                ("Quickbase.create_app", "App.update_info", "App.copy", "App.drop"),
             ),
             Group(
                 "Users and roles",

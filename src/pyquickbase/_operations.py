@@ -509,6 +509,9 @@ def _value_schema(
 
 
 def _file_upload(value: Any, path: str) -> FileUpload:
+    if isinstance(value, FileUpload):
+        # Put there by the application, as a model's arguments are JSON and can't hold one.
+        return value
     shape = f'{path} must be {{"file_name": ..., "text": ...}}, with the file\'s text.'
     if not isinstance(value, Mapping) or set(value) != {"file_name", "text"}:  # pyright: ignore[reportUnknownArgumentType]
         raise InvalidValueError(shape)

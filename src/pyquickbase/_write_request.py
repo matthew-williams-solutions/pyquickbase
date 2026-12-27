@@ -33,6 +33,7 @@ WriteAction = Literal[
     "update_relationship",
     "delete_relationship",
     "create_app",
+    "update_app",
     "copy_app",
     "delete_app",
     "write_code_page",
@@ -98,8 +99,9 @@ class WriteRequest:
             for anything but `insert`, `update`, and `upsert`, as a delete by filter can't know.
         method: The HTTP method.
         path: The request's path, without its query parameters.
-        app_id: For `create_table` and `update_table`, the app, for `copy_app` and
-            `delete_app`, the app copied or deleted, and for `write_code_page`, the app.
+        app_id: For `create_table` and `update_table`, the app, for `update_app`,
+            `copy_app`, and `delete_app`, the app changed, copied, or deleted, and for
+            `write_code_page`, the app.
         parent_table_id: For a relationship, the parent table. Only `create_relationship` says
             which it is, so through `request()` it's `None` for the others.
         field_type: For `create_field`, the new field's type, such as `text`.
@@ -228,11 +230,13 @@ def describe_write(
 
 
 def _describe_app(method: str, path: str) -> WriteRequest | None:
-    """Describe creating, copying, or deleting an app, or return None if it isn't one."""
+    """Describe creating, changing, copying, or deleting an app, or return None if it isn't one."""
     action: WriteAction
     app_id = None
     if method == "POST" and path == "/apps":
         action = "create_app"
+    elif method == "POST" and (found := _APP_PATH.fullmatch(path)):
+        action, app_id = "update_app", found[1]
     elif method == "POST" and (found := _APP_COPY_PATH.fullmatch(path)):
         action, app_id = "copy_app", found[1]
     elif method == "DELETE" and (found := _APP_PATH.fullmatch(path)):

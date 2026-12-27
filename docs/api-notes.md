@@ -552,6 +552,10 @@ Tested on 2026-11-08 against the Integration Tests app and temporary apps the te
 | Behavior | Result |
 |---|---|
 | `POST /apps` with `assignToken: true` | 200, and the same token can read the new app at once |
+| `POST /apps/{id}` with any of `name`, `description`, and `variables` | 200 with the app's details. What's left out stays as it is, and an empty body changes nothing. Live API, 2026-12-26 |
+| `variables` in `POST /apps` and `POST /apps/{id}` | `[{"name": ..., "value": ...}]`, which adds or changes those it names. **Nothing deletes one**: an empty list changes nothing, and an empty value leaves the variable, empty. Live API, 2026-12-26 |
+| `timeZone` and `dateFormat` in `POST /apps/{id}`, at the top or in `properties` | **200 and no change**, with no error, so the API can't change them. Live API, 2026-12-26 |
+| An empty `name` in `POST /apps/{id}` | 400, `App name cannot be empty.` An empty `description` clears it. Live API, 2026-12-26 |
 | `POST /apps/{id}/copy` | 200 with the copy's details and `ancestorId`. `keepData: true` copies the records, and without it the tables are empty |
 | `DELETE /apps/{id}` with `{"name": ...}` | 200, `{"deletedAppId": ...}` |
 | Listing apps | No JSON endpoint. The [XML API](#xml-api) can list them |

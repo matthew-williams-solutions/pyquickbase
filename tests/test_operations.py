@@ -565,6 +565,13 @@ def test_a_field_it_may_read_but_not_write_is_named() -> None:
         assert "has a field this tool may not write" in str(caught.value)
 
 
+def test_an_application_can_put_a_file_of_any_kind_in_a_records_arguments() -> None:
+    upload = FileUpload("site.png", b"\x89PNG\x00")
+    records = [{"Title": "x", "Attachment": upload}]
+    rows = spec("insert").plan({"records": records}, None).arguments["rows"]
+    assert rows[0]["Attachment"] is upload
+
+
 def test_null_clears_a_field_except_a_file() -> None:
     rows = spec("insert").plan({"records": [{"Title": None, "Hours": None}]}, None).arguments
     assert rows["rows"] == [{"Title": None, "Hours": None}]

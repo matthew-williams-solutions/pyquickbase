@@ -132,7 +132,6 @@ def test_deleting_a_file_version() -> None:
 @pytest.mark.parametrize(
     ("method", "path"),
     [
-        ("POST", "/apps/bqapp"),
         ("GET", "/apps"),
         ("DELETE", "/apps"),
         ("POST", "/apps/bqapp/copy/"),
@@ -240,6 +239,7 @@ def test_any_body_can_be_described(method: str, path: str, body: Any) -> None:
     [
         ("POST", "/apps", "create_app", None),
         ("POST", "/apps/bqapp/copy", "copy_app", "bqapp"),
+        ("POST", "/apps/bqapp", "update_app", "bqapp"),
         ("DELETE", "/apps/bqapp", "delete_app", "bqapp"),
     ],
 )

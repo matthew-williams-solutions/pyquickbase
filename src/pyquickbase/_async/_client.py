@@ -25,7 +25,7 @@ from .._retry import RetryPolicy
 from .._schema import SchemaCache
 from .._xml import CURRENT_USER, FIND_USER, GRANTED_APPS, apps_from_xml, user_from_xml
 from ..errors import ConfigurationError, InvalidValueError
-from ._resources import AsyncApp, app_from_payload, require_app_name
+from ._resources import AsyncApp, app_from_payload, app_variables, require_app_name
 from ._transport import AsyncTransport
 
 DEFAULT_SCHEMA_TTL = 300.0
@@ -227,13 +227,19 @@ class AsyncQuickbase:
         return parse(user_from_xml, root, "user")
 
     async def create_app(
-        self, name: str, *, description: str | None = None, assign_token: bool = True
+        self,
+        name: str,
+        *,
+        description: str | None = None,
+        variables: Mapping[str, str] | None = None,
+        assign_token: bool = True,
     ) -> AsyncApp:
         """Create an empty app and return it. Use `app.copy()` to start from another app.
 
         Args:
             name: The app's name. Quickbase allows several apps with the same name.
             description: The app's description.
+            variables: The app's variables, as `{name: value}`, which its formulas can use.
             assign_token: Let this client's token reach the app, which a token limited to some
                 apps can't otherwise do.
 
@@ -241,7 +247,7 @@ class AsyncQuickbase:
             An `App` for the new app.
 
         Raises:
-            InvalidValueError: `name` is empty. Nothing was sent.
+            InvalidValueError: `name` is empty, or a variable isn't text. Nothing was sent.
             PermissionDeniedError: The token's user can't create apps in this realm.
             PolicyRefusedError: The client has a policy, which covers one app. Nothing was sent.
         """
@@ -249,6 +255,7 @@ class AsyncQuickbase:
             "name": require_app_name(name, "create"),
             "assignToken": assign_token,
             **({} if description is None else {"description": description}),
+            **({} if variables is None else {"variables": app_variables(variables)}),
         }
         payload = await self._transport.request("POST", "/apps", json=body)
         return app_from_payload(self._transport, self._schema, payload)

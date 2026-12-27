@@ -129,6 +129,10 @@ own is asked too, so one that decides each field on its own is offered exactly w
 | File | `{"file_name": ..., "text": ...}`, which uploads the text as a new version |
 | User, or list of users | An email address, or a list of them. Each must already be a Quickbase user's, which `run()` checks first with one lookup per address, as Quickbase would add an address it doesn't know as a new user |
 
+Your application can put a [`FileUpload`](../reference/files.md#FileUpload) in the arguments itself, for a file that isn't text,
+such as a photo a person uploaded. The schema doesn't offer it, as a model can't send one. A preview's confirmation
+holds the file's hash, so it only works for the same file.
+
 `null` clears a field, except a file field, as Quickbase ignores an empty file value. `max_records_per_write`,
 100 by default, limits how many records one `insert` or `update` may send.
 

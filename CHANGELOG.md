@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+This release changes an app's name, description, and variables, and lets the record operations write files
+that aren't text.
+
+### Added
+
+- `App.update_info()` changes an app's name, description, and variables. `AppInfo.variables` reads the
+  variables, and `create_app()` takes them.
+- A record operation's arguments can hold a `FileUpload`, which your application puts there, so an agent
+  can attach a photo or PDF a person gave it. A preview's confirmation holds the file's hash, so
+  it works only for the same file.
+- `WriteRequest.action` can be `update_app`, for a change to an app's own details. A policy refuses it, as
+  it did before, when it was `other`.
+
 ## [1.3.0] - 2026-12-26
 
 This release reads field settings back, sets more of them in schema plans, and writes addresses by

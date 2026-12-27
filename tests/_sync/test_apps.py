@@ -55,6 +55,9 @@ class Fake:
                 return httpx.Response(200, json=app)
             case "POST", "/apps/bq1234567/copy":
                 return httpx.Response(200, json={**app, "ancestorId": APP})
+            case "POST", "/apps/bq1234567":
+                return httpx.Response(200, json={"id": APP, "name": "Jobs", "description": "",
+                    **(body or {})})  # fmt: skip
             case "GET", "/apps/bq1234567":
                 return httpx.Response(200, json={"id": APP, "name": "Jobs", "description": ""})
             case "DELETE", "/apps/bq1234567":
@@ -93,6 +96,61 @@ def test_creating_an_app_returns_it_with_its_details_cached() -> None:
             {"name": "Field Jobs", "assignToken": True, "description": "Crews and sites"},
         )
     ]
+
+
+def test_an_app_is_created_with_variables() -> None:
+    fake = Fake()
+    with client(fake) as qb:
+        qb.create_app("Field Jobs", variables={"Region": "East"})
+        with pytest.raises(InvalidValueError, match="'Tier' must be text"):
+            qb.create_app("Field Jobs", variables={"Tier": 5})  # type: ignore[dict-item]
+    assert [body for _, _, body in fake.sent] == [
+        {
+            "name": "Field Jobs",
+            "assignToken": True,
+            "variables": [{"name": "Region", "value": "East"}],
+        }
+    ]
+
+
+def test_updating_an_app_sends_only_what_changes_and_caches_it() -> None:
+    fake = Fake()
+    with client(fake) as qb:
+        app = qb.app(APP)
+        assert (app.info()).variables is None
+        info = app.update_info(variables={"Region": "West", "Key": "hush"})
+        assert info.variables == {"Region": "West", "Key": "hush"}
+        assert "hush" not in repr(info)
+        assert app.info() is info
+        app.update_info(name="Site Jobs", description="")
+    assert fake.sent[1:] == [
+        (
+            "POST",
+            "/apps/bq1234567",
+            {"variables": [{"name": "Region", "value": "West"}, {"name": "Key", "value": "hush"}]},
+        ),
+        ("POST", "/apps/bq1234567", {"name": "Site Jobs", "description": ""}),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("settings", "match"),
+    [
+        ({}, "at least one setting"),
+        ({"variables": {}}, "at least one setting"),
+        ({"name": " "}, "needs a name to change it"),
+        ({"variables": {"": "x"}}, "variable needs a name"),
+        ({"variables": {"Tier": None}}, "'Tier' must be text"),
+    ],
+)
+def test_an_update_to_an_app_that_cant_be_made_sends_nothing(
+    settings: dict[str, Any], match: str
+) -> None:
+    fake = Fake()
+    with client(fake) as qb:
+        with pytest.raises(InvalidValueError, match=match):
+            qb.app(APP).update_info(**settings)
+    assert fake.sent == []
 
 
 def test_copying_an_app_sends_each_option() -> None:
@@ -150,11 +208,13 @@ def test_a_client_with_a_policy_never_makes_or_deletes_apps(policy: Any) -> None
     fake = Fake()
     with client(fake, policy=policy) as qb:
         app = qb.app(APP)
-        with pytest.raises(PolicyRefusedError, match="create, copy, or delete an app"):
+        with pytest.raises(PolicyRefusedError, match="create, change, copy, or delete an app"):
             qb.create_app("Jobs")
-        with pytest.raises(PolicyRefusedError, match="create, copy, or delete an app"):
+        with pytest.raises(PolicyRefusedError):
+            qb.app(APP).update_info(name="Jobs 2")
+        with pytest.raises(PolicyRefusedError, match="create, change, copy, or delete an app"):
             app.copy("Jobs")
-        with pytest.raises(PolicyRefusedError, match="create, copy, or delete an app"):
+        with pytest.raises(PolicyRefusedError, match="create, change, copy, or delete an app"):
             app.drop(confirm="Jobs")
     assert fake.sent == []
 

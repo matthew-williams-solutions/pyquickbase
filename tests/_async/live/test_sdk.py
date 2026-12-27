@@ -867,6 +867,21 @@ async def test_a_file_preview_shows_only_names(
     assert (change.before, change.after) == ("second.txt", "third.txt")
 
 
+async def test_an_operation_attaches_a_file_the_application_gives_it(
+    qb: AsyncQuickbase, scratch: Any, seeded: str
+) -> None:
+    table = get(qb, scratch, seeded)
+    record = (await one(table, "C1", "Code")).id
+    data = b"\x89PNG\r\n\x1a\n" + bytes(range(256))
+    arguments = {"records": [{"Record ID#": record, "Attachment": FileUpload("site.png", data)}]}
+    preview = await (await table.operation("preview_update")).run(arguments)
+    assert preview.changes[0].fields["Attachment"].after == "site.png"
+    update = await table.operation("update", require_preview=True)
+    await update.run({**arguments, "confirmation": preview.confirmation})
+    found = await table.download_file(record, "Attachment")
+    assert (found.file_name, found.data) == ("site.png", data)
+
+
 async def test_summarize_matches_the_records(qb: AsyncQuickbase, scratch: Any, seeded: str) -> None:
     table = get(qb, scratch, seeded)
     await table.insert([{"Title": "Row 6", "Code": "C6", "Amount": 10}, {"Code": "C7"}])
