@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-27
+
+This release applies schema plans with far fewer requests, so large builds finish sooner. It also lets a new
+relationship take any number of lookup fields.
+
 ### Changed
 
 - Applying a schema plan reads each table once, rather than before and after every lookup and summary
