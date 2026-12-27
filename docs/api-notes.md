@@ -121,6 +121,7 @@ Tested on 2026-11-02 against temporary tables in a sandbox app.
 | `mergeFieldId` on a non-unique field, or a row without the merge field | 400 for the whole request |
 | Unknown field, formula field, built-in field | Row error |
 | A batch where every row sets the same one field, and a row's value is empty | **That row is silently skipped, with no error**, so `createdRecordIds` no longer lines up with the rows. A batch of one row, or using two or more fields, creates it. `insert()` and [`upsert()`](reference/writes.md#Table-upsert) refuse these rows |
+| A user field that defaults to the current user (`defaultKind: "current_user"`), left out of a new record's row while another row in the same request sets it | **The record gets a broken user**, `{"id": "3", "name": "\"-<user ID>\""}`, instead of the person who added it. Alone, or in a request where no row sets the field, it gets the default. Text defaults aren't affected, and neither are existing records that an update or upsert changes. So [`insert()`](reference/writes.md#Table-insert) and [`upsert()`](reference/writes.md#Table-upsert) send those rows in separate requests. Live API, 2026-12-27 |
 | A value outside a field's choices | Accepted when `allowNewChoices` is on, which is the default for a field made through the API, otherwise a row error |
 | The row error for an invalid choice | `The field with ID '7' has an invalid choice.` Confirmed again in a three-row import: 207, `raise_for_status()` passes, and the other two rows are saved |
 | Empty `data` | 400 |

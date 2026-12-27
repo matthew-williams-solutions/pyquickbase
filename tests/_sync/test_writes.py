@@ -217,6 +217,25 @@ def test_large_writes_are_split_and_rows_keep_their_positions() -> None:
     assert len(result.created_ids) == 4
 
 
+def test_rows_that_set_a_current_user_default_differently_go_apart() -> None:
+    server = FakeQuickbase()
+    defaults = {"defaultKind": "current_user"}
+    pm = {"id": 8, "label": "PM", "fieldType": "user", "properties": defaults}
+    server.fields = [*server.fields, pm]
+    rows = [{"Title": "a", "PM": "pm@example.com"}, {"Title": "b"}, {"Title": "c"},
+            {"Title": "d", "PM": "pm@example.com"}]  # fmt: skip
+    with client(server) as qb:
+        tasks = qb.app(APP).table("Tasks")
+        made = tasks.insert(rows)
+        tasks.upsert([{**row, "Code": row["Title"]} for row in rows], merge_on="Code")
+        tasks.update([{**row, "Record ID#": n} for n, row in enumerate(rows, 1)])
+    # A new record that leaves PM out, sent with one that sets it, gets a broken user, so
+    # inserts and upserts keep them apart, in order. Updates don't need to.
+    sizes = [len(body["data"]) for body in server.sent("POST", "/records")]
+    assert sizes == [1, 2, 1, 1, 2, 1, 4]
+    assert made.row_ids == (0, 1000, 1001, 2000)
+
+
 def test_failure_in_a_later_batch_reports_what_was_already_written() -> None:
     server = FakeQuickbase()
     server.failures = {1: httpx.Response(500, json={"message": "Broken"})}

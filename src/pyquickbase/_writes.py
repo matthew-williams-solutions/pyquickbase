@@ -8,7 +8,7 @@ import base64
 import json
 import math
 import re
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -129,18 +129,29 @@ def refuse_blank_rows(rows: Sequence[Mapping[str, Mapping[str, Any]]]) -> None:
             )
 
 
-def split_batches(rows: Sequence[Mapping[str, Any]], batch_size: int) -> Iterator[tuple[int, int]]:
-    """Yield `(start, end)` ranges of rows that fit in one request.
+def split_batches(
+    rows: Sequence[Mapping[str, Any]], batch_size: int, apart: Collection[str] = ()
+) -> Iterator[tuple[int, int]]:
+    """Yield `(start, end)` ranges of rows that fit in one request, in order.
 
     A row too large on its own still gets a request, so that Quickbase decides and reports it.
-    Rows are measured as httpx 0.28 and later send them, as compact UTF-8 JSON.
+    Rows are measured as httpx 0.28 and later send them, as compact UTF-8 JSON. Rows that set
+    different ones of the `apart` field IDs go in different requests, as for a user field that
+    defaults to the current user: a new record that leaves it out, in a request where another row
+    sets it, gets a broken user instead of the default.
     """
     start = size = 0
+    sets: frozenset[str] = frozenset()
     for index, row in enumerate(rows):
         row_size = len(json.dumps(row, ensure_ascii=False, separators=(",", ":")).encode()) + 1
-        if index > start and (index - start >= batch_size or size + row_size > MAX_ROWS_BYTES):
+        row_sets = frozenset(key for key in apart if key in row)
+        if index > start and (
+            index - start >= batch_size or size + row_size > MAX_ROWS_BYTES or row_sets != sets
+        ):
             yield start, index
             start, size = index, 0
+        if index == start:
+            sets = row_sets
         size += row_size
     if rows:
         yield start, len(rows)

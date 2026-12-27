@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- `insert()` and `upsert()` no longer give a new record a broken user in a user field that defaults to
+  the current user. Quickbase does that to a record that leaves the field out, when another row in the
+  same request sets it. Those rows now go in separate requests, keeping their order, so a batch that
+  alternates between them takes more requests.
+
 ## [1.5.0] - 2026-12-27
 
 This release applies schema plans with far fewer requests, so large builds finish sooner. It also lets a new
