@@ -697,6 +697,7 @@ def test_fields_keep_visible_ones_without_formulas_or_permissions() -> None:
         "fieldType": "text",
         "appearsByDefault": True,
         "fieldHelp": "The task's name",
+        "bold": True,
         "properties": {"choices": ["a"]},
     }
     assert [item["appearsByDefault"] for item in found] == [True, True, False, False, False]

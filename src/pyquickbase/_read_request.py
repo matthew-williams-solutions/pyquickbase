@@ -16,6 +16,7 @@ from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from typing import Any, Literal, cast
 
+from ._field_settings import SETTING_PROPERTIES
 from ._formula import formula_parts, unreadable_fields, unsafe_functions
 from ._query import where_field_ids
 from ._write_request import is_schema_write
@@ -73,12 +74,16 @@ FIELD_KEYS = (
     "unique",
     "appearsByDefault",
     "fieldHelp",
+    "findEnabled",
+    "bold",
+    "noWrap",
 )
 FIELD_PROPERTIES = (
     "choices",
-    "allowNewChoices",
-    "decimalPlaces",
+    *(name for name in SETTING_PROPERTIES if name != "choices"),
     "foreignKey",
+    "parentFieldId",
+    "compositeFields",
     "lookupReferenceFieldId",
     "lookupTargetFieldId",
     "summaryReferenceFieldId",

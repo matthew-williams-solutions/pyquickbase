@@ -6,6 +6,32 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `Field` reads a field's settings back: `default`, `default_today`, `default_current_user`,
+  `thousands_separators`, `blank_is_zero`, `totals`, `averages`, `currency_symbol`, `max_length`,
+  `lines`, `append_only`, `link_text`, `find_enabled`, `bold`, and `no_wrap`.
+- `CreateField` and `UpdateField` take `totals`, `averages`, `currency_symbol`, `max_length`, `lines`,
+  `append_only`, and `link_text`, and the schema operations offer them.
+- An address is written as a mapping of its parts, such as `{"city": "Hartford", "region":
+  "Connecticut"}`, and each part goes to its own field, as Quickbase refuses a write to the address
+  itself. `Field.address_parts` lists each part's field, and a part's `Field.address_field_id` names its
+  address. The record operations offer an address as one field where they may write all its parts.
+
+### Changed
+
+- Where two addresses on a table have parts with the same label, such as two `City` fields, the record
+  operations offer those parts only through their address. They offered one label for both before, so
+  a write could go to the other address's part.
+
+### Fixed
+
+- On a client with a policy, a schema plan read every field setting as unset, so a setting the field
+  already had showed as a change rather than no change. The policy now passes field settings through,
+  except a user field's default, which would name a person.
+- An operation's refusal of a field it may not use names the field as well as its place, such as
+  `select[1] ('Due On')`.
+
 ## [1.2.0] - 2026-12-26
 
 This release lets schema plans set field defaults and display settings, lets operations write user

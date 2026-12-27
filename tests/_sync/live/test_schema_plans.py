@@ -143,3 +143,48 @@ def test_operations_hold_a_model_to_its_limits(scratch: Any) -> None:
     labels = {item.label for item in table.fields(refresh=True)}
     assert "Shout" in labels
     assert "Pay" not in labels
+
+
+def test_field_settings_read_back_through_a_policy(qb: Quickbase, scratch: Any) -> None:
+    table = scratch.table(("Title", "text"))
+    name = table.info().name
+    changes = [
+        CreateField(table=name, label="Notes", type="text-multi-line", lines=6, max_length=500,
+                    append_only=True),
+        CreateField(table=name, label="Cost", type="currency", currency_symbol="€", totals=True,
+                    averages=False, decimal_places=2, thousands_separators=False,
+                    blank_is_zero=False, default="0"),
+        CreateField(table=name, label="Site", type="url", link_text="Open site"),
+        CreateField(table=name, label="Start", type="date", default_today=True),
+        CreateField(table=name, label="Owner", type="user", default_current_user=True),
+        UpdateField(table=name, field="Title", max_length=40, default="Untitled"),
+    ]  # fmt: skip
+    app = qb.app(scratch.app_id)
+    plan = app.preview_schema_changes(changes)
+    assert not plan.blockers, plan.blockers
+    app.apply_schema_changes(plan)
+
+    info = table.info()
+    policy = Policy(
+        rules=[allow.read(info.id), allow.schema(info.id, "create_field", "update_field")]
+    )
+    bound = policy.bind(scratch.client.app(scratch.app_id))
+    with Quickbase(realm=scratch.realm, token=scratch.token, policy=bound) as limited:
+        again = limited.app(scratch.app_id).preview_schema_changes(changes)
+        assert [item.status for item in again.changes] == ["already_done"] * len(changes), [
+            (item.description, item.settings) for item in again.changes
+        ]
+        found = {item.label: item for item in limited.app(scratch.app_id).table(info.id).fields()}
+    notes, cost, site = found["Notes"], found["Cost"], found["Site"]
+    assert (notes.lines, notes.max_length, notes.append_only) == (6, 500, True)
+    assert (cost.currency_symbol, cost.totals, cost.averages, cost.decimal_places) == (
+        "€",
+        True,
+        False,
+        2,
+    )
+    assert (cost.thousands_separators, cost.blank_is_zero, cost.default) == (False, False, "0")
+    assert site.link_text == "Open site"
+    assert found["Start"].default_today is True
+    assert found["Owner"].default_current_user is True
+    assert (found["Title"].max_length, found["Title"].default) == (40, "Untitled")

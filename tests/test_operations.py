@@ -293,7 +293,7 @@ def test_query_defaults() -> None:
     ("arguments", "match"),
     [
         ({"selct": ["Title"]}, "doesn't take"),
-        ({"select": ["Nope"]}, r"select\[0\] isn't a field"),
+        ({"select": ["Nope"]}, r"select\[0\] \('Nope'\) isn't a field"),
         ({"select": []}, "at least one"),
         ({"select": ["Title", "Title"]}, "more than once"),
         ({"order_by": [{"field": "Nope"}]}, r"order_by\[0\]\.field"),
@@ -428,6 +428,92 @@ def test_insert_writes_a_duration_as_whole_milliseconds() -> None:
     for bad in (1.5, "1:30:00", True):
         with pytest.raises(InvalidValueError, match="whole milliseconds"):
             insert.plan({"records": [{"Title": "a", "Spent": bad}]}, None)
+
+
+ADDRESS_PARTS = [
+    ("street", "Street 1"), ("street2", "Street 2"), ("city", "City"),
+    ("region", "State/Region"), ("postal", "Postal Code"), ("country", "Country"),
+]  # fmt: skip
+
+
+def address_fields(first: int, label: str) -> list[Any]:
+    """An address field and its parts, as Quickbase makes them, with IDs from `first`."""
+    parts = [
+        {"id": first + 1 + n, "label": name,
+         "fieldType": "text-multiple-choice" if key == "region" else "text",
+         "properties": {"parentFieldId": first,
+                        **({"choices": ["Connecticut", "Maine"]} if key == "region" else {})}}
+        for n, (key, name) in enumerate(ADDRESS_PARTS)
+    ]  # fmt: skip
+    pairs = zip(parts, ADDRESS_PARTS, strict=True)
+    composite = [{"id": item["id"], "key": key} for item, (key, _) in pairs]
+    address = {"id": first, "label": label, "fieldType": "address",
+               "properties": {"compositeFields": composite}}  # fmt: skip
+    return [field_from_api(item) for item in (address, *parts)]
+
+
+ADDRESS_FIELDS = [*FIELDS, *address_fields(20, "Billing"), *address_fields(30, "Shipping")]
+
+
+def address_allowed(policy: Any = None, wanted: Any = None) -> Allowed:
+    return allowed_for(ADDRESS_FIELDS, REPORTS, table_id=TASKS, key_field_id=3, policy=policy,
+                       wanted=wanted, wanted_reports=None)  # fmt: skip
+
+
+def test_an_address_is_written_as_one_field_of_its_parts() -> None:
+    insert = spec("insert", address_allowed())
+    record = insert.schema["properties"]["records"]["items"]["properties"]
+    # Both addresses' parts are labeled City, so they're only offered through their address.
+    assert {"Billing", "Shipping"} <= set(record)
+    assert not {"City", "Street 1"} & set(record)
+    billing = record["Billing"]
+    assert billing["type"] == ["object", "null"]
+    assert set(billing["properties"]) == {
+        "street_1", "street_2", "city", "region", "postal_code", "country"
+    }  # fmt: skip
+    assert billing["properties"]["region"] == {"enum": ["Connecticut", "Maine", None]}
+    assert valid(insert.schema, {"records": [{"Title": "a", "Billing": {"city": "Hartford"}}]})
+    rows = insert.plan(
+        {"records": [{"Title": "a", "Billing": {"City": "Hartford", "state": "Maine"},
+                      "Shipping": None}]}, None
+    ).arguments["rows"]  # fmt: skip
+    assert rows[0]["Billing"] == {"city": "Hartford", "region": "Maine"}
+    assert rows[0]["Shipping"] == dict.fromkeys(
+        ["street_1", "street_2", "city", "region", "postal_code", "country"]
+    )
+    for bad, match in (
+        ({"county": "x"}, r"Billing\.county isn't a part of the address"),
+        ({"region": "Texas"}, "one of the field's choices"),
+        ({}, "must be an object of the address's parts"),
+        ("1 Main St", "must be an object of the address's parts"),
+    ):
+        with pytest.raises(InvalidValueError, match=match):
+            insert.plan({"records": [{"Title": "a", "Billing": bad}]}, None)
+
+
+def test_an_address_is_offered_only_where_every_part_may_be_written() -> None:
+    some = bind(
+        allow.read(TASKS, fields.all()),
+        allow.insert(TASKS, ["Title", 21, 22, 23, 24, 25, 26, 31]),
+        tables={TASKS: ("Tasks", [dict(item.raw) for item in ADDRESS_FIELDS])},
+    )
+    found = address_allowed(policy=some)
+    assert "Billing" in labels(found.insertable)
+    assert "Shipping" not in labels(found.insertable)
+    # A part of an address that isn't offered whole is still offered alone.
+    assert 31 in [item.id for item in found.insertable]
+    named = address_allowed(wanted=["Title", "Billing"])
+    # With one address, each part's label is its own, so the parts are offered alone too.
+    assert labels(named.insertable) == ["Title", "Billing", "Street 1", "Street 2", "City",
+                                        "State/Region", "Postal Code", "Country"]  # fmt: skip
+    assert set(named.address_parts[20]) == {
+        "street_1", "street_2", "city", "region", "postal_code", "country"
+    }  # fmt: skip
+
+
+def test_a_refused_field_is_named_with_its_place() -> None:
+    with pytest.raises(InvalidQueryError, match=r"select\[1\] \('Costs'\)"):
+        spec("query").plan({"select": ["Title", "Costs"]}, None)
 
 
 def test_insert_schema_requires_required_fields() -> None:

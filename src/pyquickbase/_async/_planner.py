@@ -19,11 +19,11 @@ from .._derived import (
     check_readable,
     limited_where,
 )
+from .._field_settings import FIELD_SETTINGS, setting_misfits, setting_properties, setting_value
 from .._formula import field_id_reference, formula_parts, unsafe_functions
 from .._models import RECORD_ID_FIELD, Field, FieldIndex, Relationship, TableInfo
 from .._query import F, compile_where, where_field_ids
 from .._schema_plan import (
-    FIELD_SETTINGS,
     SUMMARY_FUNCTIONS,
     CreateField,
     CreateLookupField,
@@ -46,9 +46,6 @@ from .._schema_plan import (
     change_risk,
     fingerprint,
     quickbase_function,
-    setting_misfits,
-    setting_properties,
-    setting_value,
     summary_function,
 )
 from .._xml import SET_KEY_FIELD

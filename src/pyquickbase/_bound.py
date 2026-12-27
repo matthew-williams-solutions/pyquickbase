@@ -1492,6 +1492,9 @@ class BoundPolicy:
         if isinstance(properties, Mapping):
             found = cast(Mapping[str, Any], properties)
             kept["properties"] = pick(found, FIELD_PROPERTIES)
+            if item.get("fieldType") in ("user", "multiuser"):
+                # A user field's default is a person, which a policy shows only as a user.
+                kept["properties"].pop("defaultValue", None)
             formula = found.get("formula")
             if isinstance(formula, str) and formula and shows_only(formula, readable):
                 kept["properties"]["formula"] = formula

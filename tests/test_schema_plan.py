@@ -175,6 +175,21 @@ def test_settings_are_read_from_json() -> None:
         ({"decimal_places": 1.5}, "must be int"),
         ({"blank_is_zero": "yes"}, "must be bool"),
         ({"default": ["a"]}, "must be text, a number"),
+        ({"lines": 0}, "can't be below 1"),
+        ({"max_length": True}, "can't be true or false"),
+        ({"link_text": 5}, "must be text"),
+        ({"totals": 1}, "must be bool"),
     ):
         with pytest.raises(InvalidValueError, match=match):
             change_from_json({"action": "update_field", "table": "T", "field": 1, **bad})
+
+
+def test_text_settings_take_empty_text() -> None:
+    found = change_from_json(
+        {"action": "update_field", "table": "T", "field": 1, "link_text": "", "lines": 4,
+         "currency_symbol": "€", "append_only": False}
+    )  # fmt: skip
+    assert isinstance(found, UpdateField)
+    assert (found.link_text, found.lines, found.currency_symbol, found.append_only) == (
+        "", 4, "€", False
+    )  # fmt: skip

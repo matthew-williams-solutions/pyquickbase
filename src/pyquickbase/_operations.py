@@ -14,6 +14,7 @@ repeat the values they were given.
 import json
 import math
 import re
+from collections import Counter
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime
@@ -28,7 +29,7 @@ from ._query import NO_VALUE, Condition, FieldRef, Group, WhereExpression
 from ._read_request import ReadRequest
 from ._summary import STATISTICS, GroupSort, GroupSortKind, Period, PeriodUnit
 from ._where_data import case_hint, normalize_where, where_from_dict, where_schema
-from ._writes import FileUpload
+from ._writes import FileUpload, address_part
 from .errors import (
     ConfigurationError,
     InvalidQueryError,
@@ -142,6 +143,49 @@ class Allowed:
     summary_reports: tuple[ReportInfo, ...] = ()
     max_records: int | None = None
     can_run_formula: bool = True
+    address_parts: Mapping[int, Mapping[str, Field]] = field(default_factory=dict[int, Any])
+    """Each address field's parts, by the names `Field.address_parts` gives them."""
+
+
+class _Addresses:
+    """Writes an address as one field, holding its parts, where every part may be written.
+
+    Quickbase refuses a write to the address itself, and takes one to each part. The parts of two
+    addresses on a table have the same labels, such as `City`, and a tool names fields by label, so
+    a part whose label another field offered also has is only written through its address.
+    """
+
+    def __init__(self, fields: Sequence[Field]) -> None:
+        by_id = {item.id: item for item in fields}
+        self._fields = fields
+        self.parts: dict[int, dict[str, Field]] = {
+            item.id: {name: by_id[part] for name, part in item.address_parts.items()}
+            for item in fields
+            if item.type == "address"
+            and item.mode is None
+            and item.address_parts
+            and all(part in by_id for part in item.address_parts.values())
+        }
+
+    def __call__(self, offered: Sequence[Field]) -> tuple[Field, ...]:
+        ids = {item.id for item in offered}
+        whole = {
+            address
+            for address, parts in self.parts.items()
+            if all(part.id in ids for part in parts.values())
+        }
+        labels = Counter(item.label for item in offered)
+        covered = {
+            part.id
+            for address in whole
+            for part in self.parts[address].values()
+            if labels[part.label] > 1
+        }
+        return tuple(
+            item
+            for item in self._fields
+            if (item.id in ids and item.id not in covered) or item.id in whole
+        )
 
 
 def _labels(fields: Sequence[Field]) -> list[str]:
@@ -181,7 +225,8 @@ def _field_names(value: Any, name: str, offered: Sequence[Field]) -> list[str]:
     for index, item in enumerate(items):
         if item not in labels:
             raise InvalidQueryError(
-                f"{name}[{index}] isn't a field this tool may use there.{case_hint(item, labels)}"
+                f"{name}[{index}] ({item!r}) isn't a field this tool may use there."
+                f"{case_hint(item, labels)}"
             )
     if len(set(items)) != len(items):
         raise InvalidQueryError(f"{name} names a field more than once.")
@@ -288,11 +333,14 @@ def _period(item: Mapping[str, Any], path: str, dates: Sequence[Field]) -> Perio
 @dataclass(frozen=True, slots=True)
 class _Converter:
     field: Field
+    parts: Mapping[str, Field] | None = None
 
     def __call__(self, value: Any, path: str) -> Any:
         """Turn a JSON value into what a write takes, or raise. None clears the field."""
         item = self.field
         kind = item.type
+        if self.parts is not None:
+            return _address_value(value, path, self.parts)
         if kind == "file":
             # Quickbase ignores null on a file field, so it can't clear one.
             return _file_upload(value, path)
@@ -349,6 +397,25 @@ class _Converter:
         raise InvalidValueError(f"{path} can't be written by this tool.")  # pragma: no cover
 
 
+def _address_value(value: Any, path: str, parts: Mapping[str, Field]) -> dict[str, Any]:
+    """An address as its parts, each checked like its own field. Null clears every part."""
+    if value is None:
+        return dict.fromkeys(parts)
+    if not isinstance(value, Mapping) or not value:
+        raise InvalidValueError(
+            f"{path} must be an object of the address's parts: {', '.join(parts)}."
+        )
+    found: dict[str, Any] = {}
+    for name, part_value in cast(Mapping[Any, Any], value).items():
+        part = address_part(name) if isinstance(name, str) else ""
+        if part not in parts:
+            raise InvalidValueError(
+                f"{path}.{name} isn't a part of the address. Use: {', '.join(parts)}."
+            )
+        found[part] = _Converter(parts[part])(part_value, f"{path}.{part}")
+    return found
+
+
 def _closed_choices(item: Field) -> bool:
     """Whether a field only takes its listed choices."""
     return item.type == "text-multiple-choice" and bool(item.choices) and not item.allow_new_choices
@@ -376,10 +443,21 @@ def _timestamp(value: Any, path: str) -> datetime:
     return parsed
 
 
-def _value_schema(item: Field, description: str | None) -> dict[str, Any]:
+def _value_schema(
+    item: Field, description: str | None, parts: Mapping[str, Field] | None = None
+) -> dict[str, Any]:
     kind = item.type
     schema: dict[str, Any]
-    if kind in _TEXT_TYPES:
+    if parts is not None:
+        schema = {
+            "type": ["object", "null"],
+            "properties": {name: _value_schema(part, None) for name, part in parts.items()},
+            "additionalProperties": False,
+            "minProperties": 1,
+            "description": "An address, by its parts. A part left out stays as it is, and null "
+            "clears it. Null for the whole address clears every part.",
+        }
+    elif kind in _TEXT_TYPES:
         schema = {"type": ["string", "null"]}
         if _closed_choices(item):
             schema = {"enum": [*item.choices, None]}
@@ -694,7 +772,9 @@ def _records(ctx: Context, *, update: bool, group: str) -> dict[str, Any]:
         properties[_RECORD_ID_LABEL] = {**_RECORD_ID_SCHEMA, "description": "The record to change."}
     offered = [item for item in offered if item.label not in ctx.scope_labels]
     for item in offered:
-        properties[item.label] = _value_schema(item, ctx.descriptions.get(item.id))
+        properties[item.label] = _value_schema(
+            item, ctx.descriptions.get(item.id), ctx.allowed.address_parts.get(item.id)
+        )
     record: dict[str, Any] = {
         "type": "object",
         "properties": properties,
@@ -771,7 +851,9 @@ def _read_records(ctx: Context, value: Any, *, update: bool, group: str) -> list
             f"records can have at most {ctx.max_rows} records. Send the rest separately."
         )
     offered: Sequence[Field] = getattr(ctx.allowed, group)
-    converters = {item.label: _Converter(item) for item in offered}
+    converters = {
+        item.label: _Converter(item, ctx.allowed.address_parts.get(item.id)) for item in offered
+    }
     readable = {item.label for item in ctx.allowed.readable}
     built: list[dict[str, Any]] = []
     for index, row in enumerate(rows):
@@ -1359,6 +1441,8 @@ def allowed_for(
         ids = {index.resolve(ref).id for ref in wanted}
         if not ids:
             raise InvalidQueryError("fields can't be empty.")
+        # An address is written through its parts, so naming it brings them along.
+        ids |= {part for item in fields if item.id in ids for part in item.address_parts.values()}
         fields = [item for item in fields if item.id in ids]
     offered = _offered_reports(reports, wanted_reports)
     runnable = [item for item in offered if not item.incomplete]
@@ -1410,15 +1494,17 @@ def allowed_for(
     # whatever the key field is, as it names the field it matches on.
     changeable = {item.id for item in result.updatable}
     upsertable = tuple(item for item in result.insertable if item.id in changeable)
+    whole = _Addresses(fields)
     return Allowed(
         readable=result.readable,
         filterable=result.filterable,
         sortable=result.sortable,
-        insertable=insertable,
-        updatable=result.updatable,
-        previewable=tuple(item for item in result.updatable if item.id in shown),
-        upsertable=upsertable,
-        upsert_previewable=tuple(item for item in upsertable if item.id in shown),
+        insertable=whole(insertable),
+        updatable=whole(result.updatable),
+        previewable=whole(tuple(item for item in result.updatable if item.id in shown)),
+        upsertable=whole(upsertable),
+        upsert_previewable=whole(tuple(item for item in upsertable if item.id in shown)),
+        address_parts=whole.parts,
         downloadable=result.downloadable,
         file_deletable=result.file_deletable,
         can_delete=result.can_delete,

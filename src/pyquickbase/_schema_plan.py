@@ -14,6 +14,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import MISSING, dataclass, field, fields
 from typing import Any, Literal, cast, get_args
 
+from ._field_settings import FIELD_SETTINGS, FieldSetting
 from ._models import ValueChange
 from .errors import InvalidValueError
 
@@ -59,86 +60,6 @@ FIELD_TYPES = (
     "timeofday", "checkbox", "user", "multiuser", "address", "phone", "file",
 )  # fmt: skip
 """The field types `create_field()` takes. `datetime` makes a `timestamp` field."""
-
-NUMBER_TYPES = frozenset({"numeric", "currency", "percent"})
-CHOICE_TYPES = frozenset({"text-multiple-choice", "multitext"})
-
-
-@dataclass(frozen=True, slots=True)
-class FieldSetting:
-    """A field setting a plan offers by name, and the Quickbase property it sets.
-
-    Attributes:
-        property: Quickbase's name for it.
-        types: The field types it fits, or None for every type that isn't a formula.
-        what: What it is, for messages.
-    """
-
-    property: str
-    types: frozenset[str] | None
-    what: str
-
-
-# Each was set and read back live on 2026-12-26. A number field starts with blankIsZero on and
-# commaStart 4, and commaStart 0 turns separators off. defaultValue "_curuser_" is kept but does
-# nothing: a user field starts with the person adding a record through defaultKind current_user.
-FIELD_SETTINGS: dict[str, FieldSetting] = {
-    "default": FieldSetting("defaultValue", None, "A default value"),
-    "default_today": FieldSetting("defaultToday", frozenset({"date"}), "Today as the default"),
-    "default_current_user": FieldSetting(
-        "defaultKind", frozenset({"user"}), "The current user as the default"
-    ),
-    "allow_new_choices": FieldSetting("allowNewChoices", CHOICE_TYPES, "Allowing new choices"),
-    "decimal_places": FieldSetting("decimalPlaces", NUMBER_TYPES, "Decimal places"),
-    "thousands_separators": FieldSetting("commaStart", NUMBER_TYPES, "Thousands separators"),
-    "blank_is_zero": FieldSetting("blankIsZero", NUMBER_TYPES, "Treating blank as zero"),
-}
-"""The settings `CreateField` and `UpdateField` take by name, beyond their own."""
-
-
-def setting_value(name: str, properties: Mapping[str, Any]) -> Any:
-    """A setting as a plan names it, from a field's Quickbase properties, or None if unset."""
-    value = properties.get(FIELD_SETTINGS[name].property)
-    if name == "default":
-        return "" if value is None else str(value)
-    if name == "default_current_user":
-        return value == "current_user"
-    if name == "thousands_separators":
-        return None if value is None else bool(value)
-    if name == "decimal_places":
-        return value
-    return None if value is None else bool(value)
-
-
-def setting_properties(change: Any) -> dict[str, Any]:
-    """The Quickbase properties a change's settings set, from `FIELD_SETTINGS`."""
-    found: dict[str, Any] = {}
-    for name, setting in FIELD_SETTINGS.items():
-        value = getattr(change, name)
-        if value is None:
-            continue
-        if name == "default_current_user":
-            value = "current_user" if value else "none"
-        elif name == "thousands_separators":
-            value = 4 if value else 0
-        found[setting.property] = value
-    return found
-
-
-def setting_misfits(change: Any, field_type: str, *, formula: bool) -> list[str]:
-    """Why a change's settings don't fit the field, one reason each."""
-    found: list[str] = []
-    for name, setting in FIELD_SETTINGS.items():
-        if getattr(change, name) is None:
-            continue
-        if setting.types is None:
-            if formula:
-                found.append(f"{setting.what} doesn't fit a formula field, which calculates it.")
-        elif field_type not in setting.types:
-            kinds = ", ".join(sorted(setting.types))
-            found.append(f"{setting.what} only fits a field of type {kinds}, not {field_type}.")
-    return found
-
 
 FieldRefValue = str | int
 
@@ -213,6 +134,16 @@ class CreateField:
         decimal_places: How many decimal places a number shows. Number fields only.
         thousands_separators: Whether a number shows separators, such as 1,000. Number fields only.
         blank_is_zero: Whether calculations treat an empty number as 0. Number fields only.
+        totals: Whether reports show the field's total. Number fields only.
+        averages: Whether reports show the field's average. Number fields only.
+        currency_symbol: The symbol a currency shows, such as `€`. Currency fields only.
+        max_length: The most characters it takes, or 0 for no limit. Text and multi-line text
+            fields only.
+        lines: How many lines its box shows on forms. Multi-line text fields only.
+        append_only: Whether each change adds a dated entry instead of replacing the text.
+            Multi-line and rich text fields only.
+        link_text: The text a link shows instead of its address, such as `Open map`. URL fields
+            only, including formula buttons.
     """
 
     table: str
@@ -230,6 +161,13 @@ class CreateField:
     decimal_places: int | None = None
     thousands_separators: bool | None = None
     blank_is_zero: bool | None = None
+    totals: bool | None = None
+    averages: bool | None = None
+    currency_symbol: str | None = None
+    max_length: int | None = None
+    lines: int | None = None
+    append_only: bool | None = None
+    link_text: str | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -254,6 +192,16 @@ class UpdateField:
         decimal_places: How many decimal places a number shows. Number fields only.
         thousands_separators: Whether a number shows separators, such as 1,000. Number fields only.
         blank_is_zero: Whether calculations treat an empty number as 0. Number fields only.
+        totals: Whether reports show the field's total. Number fields only.
+        averages: Whether reports show the field's average. Number fields only.
+        currency_symbol: The symbol a currency shows, such as `€`. Currency fields only.
+        max_length: The most characters it takes, or 0 for no limit. Text and multi-line text
+            fields only.
+        lines: How many lines its box shows on forms. Multi-line text fields only.
+        append_only: Whether each change adds a dated entry instead of replacing the text.
+            Multi-line and rich text fields only.
+        link_text: The text a link shows instead of its address, such as `Open map`. URL fields
+            only, including formula buttons.
     """
 
     table: str
@@ -271,6 +219,13 @@ class UpdateField:
     decimal_places: int | None = None
     thousands_separators: bool | None = None
     blank_is_zero: bool | None = None
+    totals: bool | None = None
+    averages: bool | None = None
+    currency_symbol: str | None = None
+    max_length: int | None = None
+    lines: int | None = None
+    append_only: bool | None = None
+    link_text: str | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -517,9 +472,6 @@ def normalize_change(data: Mapping[str, Any]) -> dict[str, Any]:
     return found
 
 
-_NOT_FLAGS = frozenset({"default", "decimal_places"})
-
-
 def _default_text(value: Any, what: str) -> str:
     if isinstance(value, bool):
         return "1" if value else "0"
@@ -532,16 +484,28 @@ def _default_text(value: Any, what: str) -> str:
     return value
 
 
-def _read_value(change_type: type[Any], name: str, value: Any, what: str) -> Any:
-    if name in ("required", "unique") or (name in FIELD_SETTINGS and name not in _NOT_FLAGS):
+def _setting_value(setting: FieldSetting, value: Any, what: str) -> Any:
+    if setting.kind == "flag":
         return _require(value, what, allowed=(bool,))
-    if name == "default":
+    if setting.kind == "default":
         return _default_text(value, what)
-    if name == "decimal_places":
-        _require(value, what, allowed=(int,))
-        if value < 0:
-            raise InvalidValueError(f"{what} can't be below 0.")
+    if setting.kind == "text":
+        # Empty text is a value here: it takes link text away, so the address shows again.
+        if not isinstance(value, str):
+            raise InvalidValueError(f"{what} must be text.")
         return value
+    _require(value, what, allowed=(int,))
+    if value < setting.minimum:
+        raise InvalidValueError(f"{what} can't be below {setting.minimum}.")
+    return value
+
+
+def _read_value(change_type: type[Any], name: str, value: Any, what: str) -> Any:
+    if name in ("required", "unique"):
+        return _require(value, what, allowed=(bool,))
+    setting = FIELD_SETTINGS.get(name)
+    if setting is not None:
+        return _setting_value(setting, value, what)
     if name == "choices":
         if not isinstance(value, list) or not all(isinstance(item, str) for item in value):  # pyright: ignore[reportUnknownVariableType]
             raise InvalidValueError(f"{what} must be a list of text.")

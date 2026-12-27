@@ -911,3 +911,32 @@ def test_summary_and_chart_reports_read_as_rows(qb: Quickbase, scratch: Any) -> 
     assert table.report("API Chart Test").run_summary(page_size=1) == chart
     with pytest.raises(UnsupportedReportError, match="run_summary"):
         table.report("API Summary Test").run_page()
+
+
+def test_an_address_is_written_by_its_parts(qb: Quickbase, scratch: Any) -> None:
+    made = scratch.table(("Title", "text"), ("Billing", "address"), ("Shipping", "address"))
+    table = qb.app(scratch.app_id).table(made.info().id)
+    billing = next(item for item in table.fields() if item.label == "Billing")
+    assert set(billing.address_parts) == {
+        "street_1", "street_2", "city", "region", "postal_code", "country"
+    }  # fmt: skip
+    result = table.insert(
+        [{"Title": "a", "Billing": {"street_1": "1 ZZ Way", "city": "Testville",
+                                    "state": "Connecticut", "zip": "00001"},
+          "Shipping": {"city": "Elsewhere"}}]
+    )  # fmt: skip
+    record_id = result.created_ids[0]
+    parts = billing.address_parts
+    found = table.get(record_id, select=["Billing", *parts.values()])
+    assert found["Billing"] == "1 ZZ Way, Testville, Connecticut 00001"
+    assert found[parts["country"]] == "United States"  # Quickbase's default
+    table.update([{"Record ID#": record_id, "Billing": {"city": None, "street_2": "Unit 2"}}])
+    found = table.get(record_id, select=[parts["city"], parts["street_2"], parts["street_1"]])
+    assert (found[parts["city"]], found[parts["street_2"]], found[parts["street_1"]]) == (
+        "", "Unit 2", "1 ZZ Way"
+    )  # fmt: skip
+    insert = table.operation("insert")
+    ran = insert.run(
+        {"records": [{"Title": "b", "Billing": {"city": "Opville", "region": "Maine"}}]}
+    )
+    assert len(ran.created_ids) == 1

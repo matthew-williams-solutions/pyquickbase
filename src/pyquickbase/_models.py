@@ -11,6 +11,7 @@ from decimal import Decimal, InvalidOperation
 from typing import TYPE_CHECKING, Any, Literal, TypeVar, cast
 from urllib.parse import unquote
 
+from ._field_settings import setting_values
 from .errors import (
     InvalidResponseError,
     UnknownFieldError,
@@ -404,7 +405,31 @@ class Field:
         summary_query: For a summary, the filter on which child records it combines, such as
             `{7.EX.true}`, or None for all of them. On a client with a policy it's None unless the
             client can read every field the filter uses on the child table.
+        default: The value a new record starts with, as text, or empty for none. On a client with
+            a policy, it's empty for a user field, as it would name a person.
+        default_today: Whether a new record starts with today's date, for a date field.
+        default_current_user: Whether a new record starts with the person who adds it, for a
+            user field.
+        thousands_separators: Whether a number shows separators, such as 1,000.
+        blank_is_zero: Whether calculations treat an empty number as 0.
+        totals: Whether reports show the field's total, for a number.
+        averages: Whether reports show the field's average, for a number.
+        currency_symbol: The symbol a currency shows, such as `$`.
+        max_length: The most characters a text field takes, where 0 is no limit.
+        lines: How many lines a multi-line text field's box shows on forms.
+        append_only: Whether each change adds a dated entry instead of replacing the text.
+        link_text: The text a URL field shows instead of its address.
+        find_enabled: Whether Quickbase's search looks in the field.
+        bold: Whether reports show it in bold.
+        no_wrap: Whether reports keep its text on one line.
+        address_parts: For an `address` field, the field ID of each part, by `street_1`,
+            `street_2`, `city`, `region`, `postal_code`, and `country`. Write an address as a
+            mapping of these, and each part goes to its own field.
+        address_field_id: For a part of an address, such as its `City`, the address field it
+            belongs to.
         raw: Everything Quickbase returned, for anything not listed here.
+
+    A setting is None when Quickbase doesn't report it, which it doesn't for a type it doesn't fit.
     """
 
     id: int
@@ -426,6 +451,23 @@ class Field:
     summary_target_field_id: int | None = None
     summary_function: str | None = None
     summary_query: str | None = None
+    default: str = ""
+    default_today: bool | None = None
+    default_current_user: bool = False
+    thousands_separators: bool | None = None
+    blank_is_zero: bool | None = None
+    totals: bool | None = None
+    averages: bool | None = None
+    currency_symbol: str | None = None
+    max_length: int | None = None
+    lines: int | None = None
+    append_only: bool | None = None
+    link_text: str | None = None
+    find_enabled: bool = False
+    bold: bool = False
+    no_wrap: bool = False
+    address_parts: Mapping[str, int] = field(default_factory=dict[str, int], compare=False)
+    address_field_id: int | None = None
     raw: Mapping[str, Any] = field(repr=False, compare=False)
 
 
@@ -451,8 +493,45 @@ def field_from_api(data: Mapping[str, Any]) -> Field:
         summary_target_field_id=properties.get("summaryTargetFieldId"),
         summary_function=properties.get("summaryFunction"),
         summary_query=properties.get("summaryQuery") or None,
+        **{
+            name: value
+            for name, value in setting_values(properties).items()
+            if name not in _READ_ABOVE
+        },
+        find_enabled=bool(data.get("findEnabled")),
+        bold=bool(data.get("bold")),
+        no_wrap=bool(data.get("noWrap")),
+        address_parts=_address_parts(properties.get("compositeFields")),
+        address_field_id=properties.get("parentFieldId"),
         raw=data,
     )
+
+
+# Settings `Field` reads itself, as it did before `FIELD_SETTINGS` had them.
+_READ_ABOVE = frozenset({"allow_new_choices", "decimal_places"})
+
+ADDRESS_PARTS: Mapping[str, str] = {
+    "street": "street_1",
+    "street2": "street_2",
+    "city": "city",
+    "region": "region",
+    "postal": "postal_code",
+    "country": "country",
+}
+"""The name `Field.address_parts` gives each part of an address, by Quickbase's own."""
+
+
+def _address_parts(composite: Any) -> dict[str, int]:
+    if not isinstance(composite, list):
+        return {}
+    found: dict[str, int] = {}
+    for entry in cast(list[Any], composite):
+        if isinstance(entry, Mapping):
+            part = cast(Mapping[str, Any], entry)
+            key, field_id = part.get("key"), part.get("id")
+            if isinstance(key, str) and isinstance(field_id, int):
+                found[ADDRESS_PARTS.get(key, key)] = field_id
+    return found
 
 
 _USAGE_NOUNS: Mapping[str, str] = {
