@@ -40,7 +40,7 @@ caches. See [How pyquickbase works](guides/how-it-works.md#the-metadata-cache).
 
 | Call | Made by |
 |---|---|
-| `GET /fields` | [`Table.fields()`](reference/fields.md#Table-fields), and any method that looks up a field by label |
+| `GET /fields` | [`Table.fields()`](reference/fields.md#Table-fields), and any method that looks up a field by label. With `includeFieldPerms`, [`Table.field_access()`](reference/fields.md#Table-field_access) |
 | `POST /fields` | [`Table.create_field()`](reference/fields.md#Table-create_field), [`Table.ensure_field()`](reference/fields.md#Table-ensure_field), and a [`CreateField`](reference/schema-plans.md#CreateField) in a schema plan |
 | `POST /fields/{fieldId}` | [`Table.update_field()`](reference/fields.md#Table-update_field), `Table.ensure_field()`, and an [`UpdateField`](reference/schema-plans.md#UpdateField) in a schema plan |
 | `DELETE /fields` | [`Table.delete_fields()`](reference/fields.md#Table-delete_fields), and a [`DeleteField`](reference/schema-plans.md#DeleteField) in a schema plan |

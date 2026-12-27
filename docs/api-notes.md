@@ -627,6 +627,7 @@ a user token for a Basic Access role. Each request was a POST to `https://<realm
 | `API_UserRoles` | Names, last access, and roles, for an administrator. 403, errcode 3, for a Basic Access role |
 | `API_GetUserRole` with no user | That user's own roles, for any role. Asking about someone else is 403, errcode 3, for a Basic Access role |
 | `inclgrps` of 1 on `API_GetUserRole` | Adds a `member` element with the type of assignment |
+| Each role's access to a field | `GET /fields` with `includeFieldPerms=true` adds `permissions` to every field: `roleId`, `role`, and `permissionType`. It's the field's own setting, so a role with **no access to the table** still shows `Modify`. **A token whose role can't edit the app's structure gets 200 without them**, and no error. [`field_access()`](reference/fields.md#Table-field_access) raises then. Live API, 2026-12-27 |
 | A role's permissions | **No XML call reads them.** `API_GetSchema` and `API_GetRoleInfo` have nothing on them, and no documented call changes them |
 | **`numRecords` from `API_GetDBInfo`** | **Ignores view rules.** A role whose View rule hid a third of a table's 6,000 records got 6000 |
 

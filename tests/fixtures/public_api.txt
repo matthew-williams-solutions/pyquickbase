@@ -149,6 +149,7 @@ class AsyncTable(object)
     async def ensure_lookup_field(self, relationship: Relationship, parent_field: str | int, *, label: str | None = None) -> Field
     async def ensure_relationship(self, parent: 'AsyncTable', *, foreign_key: str) -> Relationship
     async def ensure_summary_field(self, relationship: Relationship, child_field: str | int, label: str, *, function: str = 'sum', where: WhereExpression | str | None = None) -> Field
+    async def field_access(self) -> list[FieldAccess]
     async def field_url(self, field: str | int) -> str
     async def field_usage(self, fields: str | int | Sequence[str | int] | None = None) -> list[FieldUsage]
     async def fields(self, *, refresh: bool = False) -> list[Field]
@@ -394,6 +395,14 @@ class Field(object)
     field totals: bool | None
     field type: str
     field unique: bool
+class FieldAccess(object)
+    def __eq__(self, other)
+    def __init__(self, *, field_id: int, label: str, role_id: int, role: str, access: str) -> None
+    field access: str
+    field field_id: int
+    field label: str
+    field role: str
+    field role_id: int
 value FieldRef = str | int
 value FieldRefs = str | int | F | Sequence[str | int | F]
 class FieldSelector(object)
@@ -797,6 +806,7 @@ class Table(object)
     def ensure_lookup_field(self, relationship: Relationship, parent_field: str | int, *, label: str | None = None) -> Field
     def ensure_relationship(self, parent: 'Table', *, foreign_key: str) -> Relationship
     def ensure_summary_field(self, relationship: Relationship, child_field: str | int, label: str, *, function: str = 'sum', where: WhereExpression | str | None = None) -> Field
+    def field_access(self) -> list[FieldAccess]
     def field_url(self, field: str | int) -> str
     def field_usage(self, fields: str | int | Sequence[str | int] | None = None) -> list[FieldUsage]
     def fields(self, *, refresh: bool = False) -> list[Field]

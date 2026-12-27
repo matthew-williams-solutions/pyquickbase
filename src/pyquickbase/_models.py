@@ -573,6 +573,49 @@ def _usage_noun(kind: str, count: int) -> str:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class FieldAccess:
+    """What one role may do with one field, from `Table.field_access()`.
+
+    It's the field's own setting. A role that can't open the table can't use the field either,
+    whatever this says, and Quickbase has no API for a role's access to tables.
+
+    Attributes:
+        field_id: The field's ID.
+        label: The field's label.
+        role_id: The role's ID.
+        role: The role's name.
+        access: Quickbase's word for it: `Modify`, `View`, or `None` for no access.
+    """
+
+    field_id: int
+    label: str
+    role_id: int
+    role: str
+    access: str
+
+
+def field_access_from_api(rows: Sequence[Mapping[str, Any]]) -> list[FieldAccess] | None:
+    """Each role's access to each field, or None if Quickbase left it out, as it does without an
+    error for someone who can't edit the app's structure."""
+    found: list[FieldAccess] = []
+    for row in rows:
+        permissions = row.get("permissions")
+        if not permissions:
+            return None
+        found.extend(
+            FieldAccess(
+                field_id=row["id"],
+                label=row["label"],
+                role_id=item["roleId"],
+                role=item["role"],
+                access=item["permissionType"],
+            )
+            for item in permissions
+        )
+    return found
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class FieldUsage:
     """Where a field is used in its app, as counted on the field's Usage page in Quickbase.
 

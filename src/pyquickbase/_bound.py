@@ -1367,6 +1367,11 @@ class BoundPolicy:
             return any(self._check(verb, table_id, item).allowed for item in known)
         return self._check(verb, table_id, None).allowed
 
+    def _shows_role_access(self, table_id: str) -> bool:
+        """Whether this client may see what each role can do with a table's fields: only one that
+        may change how the table is built."""
+        return any(self._schema_ok(verb, table_id) for verb in _SCHEMA_TABLE_VERBS)
+
     def _schema_tables(self) -> list[NamedItem]:
         """The tables any schema verb is allowed on."""
         return [
@@ -1484,6 +1489,11 @@ class BoundPolicy:
         self, table_id: str, item: Mapping[str, Any], readable: Sequence[tuple[str, int]]
     ) -> dict[str, Any]:
         kept = pick(item, FIELD_KEYS)
+        permissions = item.get("permissions")  # only when asked for, by field_access()
+        if permissions and self._shows_role_access(table_id):
+            kept["permissions"] = [
+                pick(role, ("roleId", "role", "permissionType")) for role in permissions
+            ]
         # A field that can't be returned mustn't be selected by default, or every default query
         # fails.
         if not self._readable(table_id, item["id"]):

@@ -53,6 +53,7 @@ from .._models import (
     DeletePreview,
     DeletePreviewPage,
     Field,
+    FieldAccess,
     FieldIndex,
     FieldsLeftOutPage,
     FieldUsage,
@@ -72,6 +73,7 @@ from .._models import (
     app_info_from_api,
     app_trigger_from_api,
     extend,
+    field_access_from_api,
     field_from_api,
     field_usage_from_api,
     file_download_from_response,
@@ -1184,6 +1186,46 @@ class AsyncTable:
         fields = parse(lambda rows: tuple(field_from_api(row) for row in rows), payload, "fields")
         self._cache.set(key, fields)
         return list(fields)
+
+    async def field_access(self) -> list[FieldAccess]:
+        """List what each of the app's roles may do with each of the table's fields.
+
+        This is each field's own setting, on its Permissions tab in Quickbase. Quickbase has no
+        API for the rest of a role: which tables it opens, whether it adds or deletes records, and
+        which records it sees. A role with no access to the table still shows `Modify` here.
+
+        Returns:
+            A `FieldAccess` for each field and role.
+
+        Raises:
+            PermissionDeniedError: The token's role can't edit the app's structure, so Quickbase
+                leaves this out.
+            PolicyRefusedError: The client's policy allows no schema change on this table. Nothing
+                was sent.
+            UnknownTableError: This app has no such table.
+        """
+        table_id = (await self.info()).id
+        policy = self._transport.policy
+        if policy is not None and not policy._shows_role_access(table_id):  # pyright: ignore[reportPrivateUsage]
+            raise PolicyRefusedError(
+                PolicyDecision(
+                    allowed=False,
+                    verb="update_field",
+                    reason="Each role's access to fields is only shown to a client that may change "
+                    "how the table is built",
+                    hint="allow.schema(...)",
+                    table=policy._named_table(table_id),  # pyright: ignore[reportPrivateUsage]
+                )
+            )
+        params = {"tableId": table_id, "includeFieldPerms": "true"}
+        payload = await self._transport.request("GET", "/fields", params=params)
+        found = parse(field_access_from_api, payload, "field access")
+        if found is None:
+            raise PermissionDeniedError(
+                "Quickbase only shows each role's access to fields to someone who can edit the "
+                "app's structure."
+            )
+        return found
 
     async def relationships(self, *, refresh: bool = False) -> list[Relationship]:
         """List the relationships in which this table is the child. A parent table lists none.
