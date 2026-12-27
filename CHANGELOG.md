@@ -18,6 +18,10 @@ that aren't text.
   it works only for the same file.
 - `WriteRequest.action` can be `update_app`, for a change to an app's own details. A policy refuses it, as
   it did before, when it was `other`.
+- `rows_from_file()` links rows to their parents by an ID other than the parent's key, such as the one
+  a record had in another system. Give a column `ParentMatch(field, parent_field)` in `columns`, and
+  each value is swapped for the key of the parent that holds it. A value that finds no parent, or more
+  than one, is an error in `failed_rows`, so nothing is written with a missing link.
 
 ### Fixed
 

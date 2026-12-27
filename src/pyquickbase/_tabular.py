@@ -16,7 +16,7 @@ import re
 import zipfile
 from collections.abc import Generator, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from decimal import Decimal
 from pathlib import Path
@@ -63,6 +63,22 @@ DEFAULT_MAX_UNZIPPED_BYTES = 1_000_000_000
 
 WRITE_BATCH = 500
 """How many records an async export hands to a worker thread at a time."""
+
+
+@dataclass(frozen=True, slots=True)
+class ParentMatch:
+    """How to link a file's rows to their parents when the file has an ID other than the parent's
+    key, such as the one it had in another system. Give it as a column's field in the `columns` of
+    `Table.rows_from_file()`.
+
+    Attributes:
+        field: The reference field to write, by label or ID, such as `Related Project`.
+        parent_field: The parent table's field that holds the column's values, by label or ID. It
+            must be unique, so that a value can't mean two parents.
+    """
+
+    field: str | int
+    parent_field: str | int
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -332,7 +348,7 @@ def _why_not_writable(item: Field) -> str | None:
 def _plan_columns(
     headers: Sequence[str],
     fields: Sequence[Field],
-    columns: Mapping[str, str | int | None] | None,
+    columns: "ColumnMap | None",
     skip_read_only: bool,
 ) -> tuple[list[tuple[int, str, Field]], list[str]]:
     """Which field each column goes in, as (position, column, field), and the columns skipped."""
@@ -351,6 +367,8 @@ def _plan_columns(
             skipped.append(header)
             continue
         target = given.get(header, header)
+        if isinstance(target, ParentMatch):
+            target = target.field
         item = by_id.get(target) if isinstance(target, int) else by_label.get(str(target))
         if item is None:
             unknown.append(header)
@@ -403,14 +421,18 @@ def read_rows(
     cells: Iterable[Sequence[Any]],
     fields: Sequence[Field],
     *,
-    columns: Mapping[str, str | int | None] | None = None,
+    columns: "ColumnMap | None" = None,
     skip_read_only: bool = False,
     time_zone: tzinfo = UTC,
     date_format: str | None = None,
     datetime_format: str | None = None,
     max_rows: int | None = None,
+    parent_fields: Mapping[str, Field] | None = None,
 ) -> FileRows:
     """Convert a file's rows, the header first, for a table's fields.
+
+    A column in `parent_fields` is converted for that field, its parent's, and `link_parents()`
+    then swaps each value for the parent's key.
 
     Raises:
         FileTooLargeError: The file has more rows with values than `max_rows`. Reading stops
@@ -420,6 +442,7 @@ def read_rows(
     headers = _headers(next(rows, None))
     planned, skipped = _plan_columns(headers, fields, columns, skip_read_only)
     reading = _Reading(time_zone, date_format, datetime_format)
+    matched = parent_fields or {}
     found: list[Mapping[str, Any]] = []
     numbers: list[int] = []
     errors: list[FileRowFailure] = []
@@ -442,7 +465,7 @@ def read_rows(
         for position, header, item in planned:
             cell = row[position] if position < len(row) else None
             try:
-                values[item.label] = _convert(cell, item, reading)
+                values[item.label] = _convert(cell, matched.get(header, item), reading)
             except _CellError as error:
                 errors.append(FileRowFailure(row=number, column=header, message=str(error)))
         found.append(values)
@@ -454,6 +477,61 @@ def read_rows(
         skipped=tuple(skipped),
         failed_rows=tuple(errors),
     )
+
+
+@dataclass(frozen=True, slots=True)
+class ParentKeys:
+    """The parents found for one column: each one's match value and key."""
+
+    column: str
+    label: str
+    """The reference field's label, on the child."""
+    table: str
+    parent_label: str
+    found: Sequence[tuple[Any, Any]]
+
+
+def can_match_parents(item: Field) -> bool:
+    """Whether a file's cell can be compared with this field to find a parent."""
+    return item.type in _TEXT_TYPES | _NUMBER_TYPES | {"recordid"}
+
+
+def _match_key(value: Any) -> Any:
+    """A value as Quickbase compares it: text without its case, and numbers by their value."""
+    if isinstance(value, str):
+        return value.strip().casefold()
+    return Decimal(str(value))
+
+
+def link_parents(rows: FileRows, parents: Sequence[ParentKeys]) -> FileRows:
+    """The rows with each parent's match value replaced by its key. A value that finds no parent,
+    or more than one, is an error, so nothing is written with a missing or wrong link."""
+    written = [dict(row) for row in rows.rows]
+    errors = list(rows.failed_rows)
+    for parent in parents:
+        exact: dict[Any, set[Any]] = {}
+        loose: dict[Any, set[Any]] = {}
+        for value, key in parent.found:
+            exact.setdefault(value, set()).add(key)
+            loose.setdefault(_match_key(value), set()).add(key)
+        for number, row in zip(rows.row_numbers, written, strict=True):
+            value = row.get(parent.label)
+            if value is None:
+                continue  # blank, or already an error
+            keys = exact.get(value) or loose.get(_match_key(value)) or set()
+            if len(keys) == 1:
+                row[parent.label] = next(iter(keys))
+                continue
+            how = "matches more than one record" if keys else "doesn't match any record"
+            errors.append(
+                FileRowFailure(
+                    row=number,
+                    column=parent.column,
+                    message=f"{how} in {parent.table} by {parent.parent_label}",
+                )
+            )
+    errors.sort(key=lambda error: error.row)
+    return replace(rows, rows=tuple(written), failed_rows=tuple(errors))
 
 
 def file_format(source: Any, given: FileFormat | None) -> FileFormat:
@@ -699,5 +777,5 @@ def write_records(
     return writer.written
 
 
-ColumnMap: TypeAlias = Mapping[str, str | int | None]
+ColumnMap: TypeAlias = Mapping[str, str | int | ParentMatch | None]
 """Which field each file column goes in, by label or ID, or None to skip a column."""

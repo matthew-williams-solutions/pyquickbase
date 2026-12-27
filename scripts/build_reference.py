@@ -716,6 +716,7 @@ PAGES = (
                     "Table.rows_from_file",
                     "FileRows",
                     "FileRowFailure",
+                    "ParentMatch",
                     "FileFormat",
                     "FileLike",
                     "ColumnMap",

@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from pyquickbase import InvalidValueError, Quickbase
+from pyquickbase import InvalidValueError, ParentMatch, Quickbase
 
 FIELDS = (
     ("Title", "text"),
@@ -99,3 +99,31 @@ def test_a_value_quickbase_would_lose_is_refused_before_sending(
     with pytest.raises(InvalidValueError, match="without an id"):
         tasks.insert([{"Title": "x", "Who": {"email": "someone@example.com"}}])
     assert tasks.count() == 0
+
+
+def test_a_migration_links_children_by_their_old_ids_and_can_run_twice(
+    qb: Quickbase, scratch: Any
+) -> None:
+    app = qb.app(scratch.app_id)
+    parent = scratch.table(("Old ID", "text", {"unique": True}), ("Name", "text"))
+    child = scratch.table(("Old ID", "text", {"unique": True}), ("Title", "text"))
+    projects, tasks = app.table(parent.info().id), app.table(child.info().id)
+    tasks.create_relationship(projects, foreign_key="Related Project")
+    text = "Old ID,Name\nP-1,Site office\np-2 OR p-3,Yard\n"
+    projects.upsert(projects.rows_from_file(io.StringIO(text)), merge_on="Old ID")
+    columns = {"Project": ParentMatch("Related Project", "Old ID")}
+    text = "Old ID,Title,Project\nT-1,Pour slab,p-1\nT-2,Fence,P-2 or P-3\nT-3,Sweep,\n"
+    for created in (3, 0):
+        rows = tasks.rows_from_file(io.StringIO(text), columns=columns)
+        assert rows.ok, rows.failed_rows
+        result = tasks.upsert(rows, merge_on="Old ID")
+        assert len(result.created_ids) == created
+    found = {
+        record["Title"]: record["Related Project"]
+        for record in tasks.query(select=["Title", "Related Project"])
+    }
+    by_name = {record["Name"]: record["Record ID#"] for record in projects.query(select=["Name"])}
+    assert found == {"Pour slab": by_name["Site office"], "Fence": by_name["Yard"], "Sweep": None}
+    text = "Old ID,Title,Project\nT-4,Paint,P-9\n"
+    rows = tasks.rows_from_file(io.StringIO(text), columns=columns)
+    assert [error.row for error in rows.failed_rows] == [2]

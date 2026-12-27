@@ -119,6 +119,32 @@ print(rows.columns, rows.skipped)  # {'Task': 'Title', 'Amount': 'Amount'} ('Own
 A column for a field that can't be written, such as a formula, a lookup, a file, or Date Created, also
 raises an error. Pass `skip_read_only=True` to leave those columns out instead.
 
+### Linking rows to their parents
+
+A file from another system names a row's parent by that system's ID, not by Quickbase's Record ID#.
+Keep the old ID in a unique field on the parent table, and give the column a [`ParentMatch`](../reference/files.md#ParentMatch) with the
+reference field to write and the parent's field to find it by:
+
+```python
+import io
+
+from pyquickbase import ParentMatch
+
+projects.create_field("Old ID", "text", unique=True)
+projects.insert([{"Name": "Site office", "Old ID": "P-100"}])
+tasks.ensure_relationship(projects, foreign_key="Related Project")
+
+text = io.StringIO("Title,Old Project ID\nPour slab,P-100\n")
+columns = {"Old Project ID": ParentMatch("Related Project", "Old ID")}
+rows = tasks.rows_from_file(text, columns=columns)
+tasks.insert(rows)
+```
+
+Load the parents first. A value that finds no parent is an error with its row and column, and a blank
+cell leaves the row without one. Matching text ignores case, as Quickbase does. The parent table must be
+in the same app, and the client must be able to read its relationships, which takes a role that can edit
+the app's structure.
+
 ### Updating records from an export
 
 Export the fields to change, edit the file, and import it again. Record ID# says which record each row
