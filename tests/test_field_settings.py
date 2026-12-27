@@ -84,6 +84,8 @@ def test_a_policy_keeps_settings_but_not_a_user_fields_default() -> None:
         {"id": 7, "label": "Hours", "fieldType": "numeric", "findEnabled": True,
          "properties": {"defaultValue": "1", "commaStart": 0, "doesTotal": True,
                         "unknownSetting": 1}},
+        {"id": 8, "label": "Photo", "fieldType": "file",
+         "properties": {"maxVersions": 3, "versionMode": "keeplastversions"}},
     ]  # fmt: skip
     policy = bind(allow.read("bqtasks", fields.all()), tables={"bqtasks": ("Tasks", raw)})
     request = describe_read("GET", "/fields", {"tableId": "bqtasks"}, None)
@@ -92,6 +94,7 @@ def test_a_policy_keeps_settings_but_not_a_user_fields_default() -> None:
     assert found[0]["properties"] == {"defaultKind": "value"}
     assert found[1]["properties"] == {"defaultValue": "1", "commaStart": 0, "doesTotal": True}
     assert found[1]["findEnabled"] is True
+    assert found[2]["properties"] == raw[2]["properties"]
 
 
 ADDRESS = [

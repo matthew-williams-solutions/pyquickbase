@@ -19,6 +19,11 @@ that aren't text.
 - `WriteRequest.action` can be `update_app`, for a change to an app's own details. A policy refuses it, as
   it did before, when it was `other`.
 
+### Fixed
+
+- A client with a policy passes on how many versions a file field keeps, `maxVersions` and `versionMode`
+  in its `raw` properties, so an application can say when an upload would remove an older file.
+
 ## [1.3.0] - 2026-12-26
 
 This release reads field settings back, sets more of them in schema plans, and writes addresses by
