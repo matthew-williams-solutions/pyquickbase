@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-27
+
+This release lets an agent plan several schema changes side by side, then apply them one after
+another.
+
 ### Changed
 
 - A schema plan and its confirmation now hold while other parts of the app change, so several can be
