@@ -261,6 +261,7 @@ many other mistakes, these are checked:
 | Behavior | Result |
 |---|---|
 | A syntax error, unknown field, or result type that doesn't match the field | 400. A failed update keeps the old formula |
+| **`Left()` on characters outside ASCII** | **It seems to count bytes, so it can cut a character in half.** On 2026-12-27, a text formula with `Left("██████████", 6)` made `POST /records/query` answer 200 with a body that isn't valid JSON, for any query that selected the field. Cutting ASCII and then swapping in the characters with `SearchAndReplace()` works |
 | Updating the formula | Values change right away, and other properties are kept |
 | **Updating to an empty formula** | **200, and the field's values become empty** |
 | Creating with an empty formula, or adding a formula to a plain field | 400, `Field must be of formula mode.` |

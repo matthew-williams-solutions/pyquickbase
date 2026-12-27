@@ -250,15 +250,25 @@ def test_schema_changes_need_a_schema_grant() -> None:
     assert "add allow.create_tables()" in refusal(policy, schema("POST", "/tables", {"name": "x"}))
 
 
-def test_formulas_need_their_own_grant_and_cant_make_links() -> None:
+def test_formulas_need_their_own_grant_and_rich_ones_another() -> None:
     formula = {"fieldType": "numeric", "properties": {"formula": "1"}}
     assert not allows(bind(allow.schema(TASKS, "create_field")), schema("POST", "/fields", formula))
     policy = bind(allow.schema(TASKS, "create_field", "update_field", "formula"))
     assert allows(policy, schema("POST", "/fields", formula))
     assert allows(policy, schema("POST", "/fields/6", {"properties": {"formula": "2"}}))
-    for unsafe in ("url", "rich-text"):
-        body = {"fieldType": unsafe, "properties": {"formula": '"x"'}}
-        assert "acts as them" in refusal(policy, schema("POST", "/fields", body))
+    rich = bind(allow.schema(TASKS, "create_field", "formula", "rich_formula"))
+    only_rich = bind(allow.schema(TASKS, "create_field", "rich_formula"))
+    limited = bind(
+        allow.schema(TASKS, "create_field", "formula", "rich_formula", field_types=["text"])
+    )
+    for kind in ("url", "rich-text"):
+        request = schema("POST", "/fields", {"fieldType": kind, "properties": {"formula": '"x"'}})
+        assert "rich_formula" in refusal(policy, request)
+        assert allows(rich, request)
+        assert "making a formula" in refusal(only_rich, request)
+        assert "only allows fields of type text" in refusal(limited, request)
+        markup = {"fieldType": kind, "properties": {"formula": '"x"', "allowHTML": True}}
+        assert "allowHTML" in refusal(rich, schema("POST", "/fields", markup))
     assert allows(policy, schema("POST", "/fields", {"fieldType": "url"}))
 
 

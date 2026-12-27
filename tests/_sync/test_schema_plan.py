@@ -1264,6 +1264,39 @@ def test_a_setting_a_field_already_has_is_no_change() -> None:
     assert plan.changes[0].status == "already_done"
 
 
+def test_a_plan_says_when_a_rich_formula_isnt_allowed() -> None:
+    fake = FakeApp()
+    fake.fields[TASKS].append(
+        {"id": 90, "label": "Bar", "fieldType": "rich-text", "mode": "formula",
+         "properties": {"formula": '"a"'}}
+    )  # fmt: skip
+    change = UpdateField(table="Tasks", field="Bar", formula='"b"')
+    grants = ["update_field", "formula"]
+    for extra, blocked in (([], True), (["rich_formula"], False)):
+        rule = allow.schema(TASKS, *grants, *extra)
+        policy = fake.bind(allow.read(tables.all(), fields.all()), rule)
+        with client(fake, policy=policy) as qb:
+            plan = qb.app(APP).preview_schema_changes([change])
+        assert any("rich_formula" in line for line in plan.blockers) is blocked
+
+
+def test_a_rich_formula_on_a_new_table_is_refused_before_anything_is_made() -> None:
+    fake = FakeApp()
+    changes = [
+        CreateTable(name="Visits"),
+        CreateField(table="Visits", label="Bar", type="rich-text", formula='"<b>a</b>"'),
+    ]
+    for extra, blocked in (([], True), (["rich_formula"], False)):
+        policy = fake.bind(
+            allow.create_tables(),
+            allow.read(tables.created()),
+            allow.schema(tables.created(), "create_field", "formula", *extra),
+        )
+        with client(fake, policy=policy) as qb:
+            plan = qb.app(APP).preview_schema_changes(changes)
+        assert any("rich_formula" in line for line in plan.blockers) is blocked, plan.blockers
+
+
 def test_a_policy_shows_the_settings_a_plan_compares() -> None:
     # A policy used to drop these properties, so every setting read as unset and looked like a
     # change, and Field couldn't show them.

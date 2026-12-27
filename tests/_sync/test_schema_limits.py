@@ -302,12 +302,29 @@ def test_with_a_policy_only_the_sdk_may_make_a_formula() -> None:
     assert not fake.writes()
 
 
-def test_a_link_formula_cant_be_changed_under_a_policy() -> None:
+def test_a_link_formula_is_changed_only_with_its_own_grant() -> None:
     fake = Fake()
     policy = bind(allow.read(tables.all()), writes("update_field", "formula"))
     with client(fake, policy=policy) as qb:
-        with pytest.raises(PolicyRefusedError, match="acts as them"):
+        with pytest.raises(PolicyRefusedError, match="rich_formula"):
             qb.app(APP).table("Tasks").update_field("Link", formula='"https://x"')
+    assert not fake.writes()
+    granted = bind(allow.read(tables.all()), writes("update_field", "formula", "rich_formula"))
+    with client(fake, policy=granted) as qb:
+        qb.app(APP).table("Tasks").update_field("Link", formula='"https://x"')
+    assert len(fake.writes()) == 1
+
+
+def test_a_rich_formula_still_cant_read_a_hidden_field() -> None:
+    fake = Fake()
+    grants = ANY_SCHEMA, writes("create_field", "formula", "rich_formula")
+    with client(fake, policy=bind(*reads(task_fields=(3, 6, 10)), *grants)) as qb:
+        with pytest.raises(PolicyRefusedError):
+            (
+                qb.app(APP)
+                .table("Tasks")
+                .create_field("Card", "rich-text", formula='"<b>" & [Salary] & "</b>"')
+            )
     assert not fake.writes()
 
 
@@ -431,3 +448,14 @@ def test_a_shared_confirmation_key_must_be_long_enough() -> None:
     for bad in (b"short", "a" * 40):
         with pytest.raises(ConfigurationError, match="at least 32"):
             client(Fake(), confirmation_key=bad)
+
+
+def test_the_schema_tools_say_which_formulas_may_be_made() -> None:
+    fake = Fake()
+    for extra, limited in (([], True), (["rich_formula"], False)):
+        granted = bind(*reads(), writes("create_field", "formula", *extra))
+        with client(fake, policy=granted) as qb:
+            operation = qb.app(APP).operation("preview_schema_changes")
+        told = json.dumps(operation.input_schema)
+        assert "Makes it a formula field" in told
+        assert ("its type can't be rich-text or url" in told) is limited

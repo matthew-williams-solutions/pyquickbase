@@ -198,11 +198,11 @@ class BadRequestError(APIError)
 class BoundPolicy(object)
     def __eq__(self, other: object) -> bool
     def __init__(self) -> None
-    def allows(self, verb: Literal['read', 'filter', 'sort', 'insert', 'update', 'delete', 'download', 'delete_file', 'report', 'run_formula', 'create_field', 'update_field', 'delete_field', 'formula', 'lookup', 'summary', 'link', 'unlink', 'update_table', 'delete_table', 'set_key_field', 'create_tables', 'read_code_pages', 'write_code_pages'], table: str, *, field: str | int | None = None, fields: Sequence[str | int] = (), source: tuple[str, str | int] | None = None) -> PolicyDecision
+    def allows(self, verb: Literal['read', 'filter', 'sort', 'insert', 'update', 'delete', 'download', 'delete_file', 'report', 'run_formula', 'create_field', 'update_field', 'delete_field', 'formula', 'rich_formula', 'lookup', 'summary', 'link', 'unlink', 'update_table', 'delete_table', 'set_key_field', 'create_tables', 'read_code_pages', 'write_code_pages'], table: str, *, field: str | int | None = None, fields: Sequence[str | int] = (), source: tuple[str, str | int] | None = None) -> PolicyDecision
     field app_id: str | None
     property created -> tuple[str, ...]
     def decide(self, request: ReadRequest | WriteRequest) -> PolicyDecision
-    def explain(self, verb: Literal['read', 'filter', 'sort', 'insert', 'update', 'delete', 'download', 'delete_file', 'report', 'run_formula', 'create_field', 'update_field', 'delete_field', 'formula', 'lookup', 'summary', 'link', 'unlink', 'update_table', 'delete_table', 'set_key_field', 'create_tables', 'read_code_pages', 'write_code_pages'], table: str, *, field: str | int | None = None, fields: Sequence[str | int] = (), source: tuple[str, str | int] | None = None) -> str
+    def explain(self, verb: Literal['read', 'filter', 'sort', 'insert', 'update', 'delete', 'download', 'delete_file', 'report', 'run_formula', 'create_field', 'update_field', 'delete_field', 'formula', 'rich_formula', 'lookup', 'summary', 'link', 'unlink', 'update_table', 'delete_table', 'set_key_field', 'create_tables', 'read_code_pages', 'write_code_pages'], table: str, *, field: str | int | None = None, fields: Sequence[str | int] = (), source: tuple[str, str | int] | None = None) -> str
     classmethod def from_json(cls, text: str, *, rules: Sequence[CustomRule] = ()) -> 'BoundPolicy'
     property hash -> str
     def max_records(self, table_id: str) -> int | None
@@ -555,7 +555,7 @@ class Policy(object)
 class PolicyDecision(object)
     def __bool__(self) -> bool
     def __eq__(self, other)
-    def __init__(self, *, allowed: bool, verb: Literal['read', 'filter', 'sort', 'insert', 'update', 'delete', 'download', 'delete_file', 'report', 'run_formula', 'create_field', 'update_field', 'delete_field', 'formula', 'lookup', 'summary', 'link', 'unlink', 'update_table', 'delete_table', 'set_key_field', 'create_tables', 'read_code_pages', 'write_code_pages'], layer: Literal['policy', 'rows', 'derived'] = 'policy', rule: str | None = None, reason: str = '', hint: str | None = None, table: NamedItem | None = None, fields: tuple[NamedItem, ...] = ()) -> None
+    def __init__(self, *, allowed: bool, verb: Literal['read', 'filter', 'sort', 'insert', 'update', 'delete', 'download', 'delete_file', 'report', 'run_formula', 'create_field', 'update_field', 'delete_field', 'formula', 'rich_formula', 'lookup', 'summary', 'link', 'unlink', 'update_table', 'delete_table', 'set_key_field', 'create_tables', 'read_code_pages', 'write_code_pages'], layer: Literal['policy', 'rows', 'derived'] = 'policy', rule: str | None = None, reason: str = '', hint: str | None = None, table: NamedItem | None = None, fields: tuple[NamedItem, ...] = ()) -> None
     field allowed: bool
     field fields: tuple[NamedItem, ...]
     field hint: str | None
@@ -564,7 +564,7 @@ class PolicyDecision(object)
     field reason: str
     field rule: str | None
     field table: NamedItem | None
-    field verb: Literal['read', 'filter', 'sort', 'insert', 'update', 'delete', 'download', 'delete_file', 'report', 'run_formula', 'create_field', 'update_field', 'delete_field', 'formula', 'lookup', 'summary', 'link', 'unlink', 'update_table', 'delete_table', 'set_key_field', 'create_tables', 'read_code_pages', 'write_code_pages']
+    field verb: Literal['read', 'filter', 'sort', 'insert', 'update', 'delete', 'download', 'delete_file', 'report', 'run_formula', 'create_field', 'update_field', 'delete_field', 'formula', 'rich_formula', 'lookup', 'summary', 'link', 'unlink', 'update_table', 'delete_table', 'set_key_field', 'create_tables', 'read_code_pages', 'write_code_pages']
     property what -> str
 class PolicyOffers(Generic)
     def __eq__(self, other)
@@ -599,8 +599,8 @@ class PolicyRule(object)
     field options: Mapping[str, Any]
     field tables: tuple[TableSelector, ...] | None
     field text: str
-value PolicySchemaVerb = Literal['create_field', 'update_field', 'delete_field', 'formula', 'lookup', 'summary', 'link', 'unlink', 'update_table', 'delete_table', 'set_key_field']
-value PolicyVerb = Literal['read', 'filter', 'sort', 'insert', 'update', 'delete', 'download', 'delete_file', 'report', 'run_formula', 'create_field', 'update_field', 'delete_field', 'formula', 'lookup', 'summary', 'link', 'unlink', 'update_table', 'delete_table', 'set_key_field', 'create_tables', 'read_code_pages', 'write_code_pages']
+value PolicySchemaVerb = Literal['create_field', 'update_field', 'delete_field', 'formula', 'rich_formula', 'lookup', 'summary', 'link', 'unlink', 'update_table', 'delete_table', 'set_key_field']
+value PolicyVerb = Literal['read', 'filter', 'sort', 'insert', 'update', 'delete', 'download', 'delete_file', 'report', 'run_formula', 'create_field', 'update_field', 'delete_field', 'formula', 'rich_formula', 'lookup', 'summary', 'link', 'unlink', 'update_table', 'delete_table', 'set_key_field', 'create_tables', 'read_code_pages', 'write_code_pages']
 class Quickbase(object)
     def __enter__(self) -> Self
     def __exit__(self, exc_type: type[BaseException] | None, exc: BaseException | None, traceback: traceback | None) -> None

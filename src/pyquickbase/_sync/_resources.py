@@ -165,7 +165,7 @@ from .._tabular import (
     link_parents,
     read_rows,
 )
-from .._write_request import UNSAFE_FORMULA_TYPES
+from .._write_request import RICH_FORMULA_TYPES
 from .._writes import (
     FIELD_SETTINGS,
     WriteResult,
@@ -2596,16 +2596,10 @@ class Table:
         target = self._with_fields(lambda fields: FieldIndex(fields).resolve(field))
         field_id = target.id
         if "formula" in merged:
-            if self._transport.policy is not None and target.type in UNSAFE_FORMULA_TYPES:
-                raise PolicyRefusedError(
-                    PolicyDecision(
-                        allowed=False,
-                        verb="formula",
-                        reason=f"A {target.type} formula makes something people click, which acts "
-                        "as them",
-                        table=self._transport.policy._named_table(table_id),  # pyright: ignore[reportPrivateUsage]
-                    )
-                )
+            if self._transport.policy is not None and target.type in RICH_FORMULA_TYPES:
+                decision = self._transport.policy._rich_formula(table_id)  # pyright: ignore[reportPrivateUsage]
+                if not decision.allowed:
+                    raise PolicyRefusedError(decision)
             self._check_formula(table_id, merged["formula"])
         optional = {
             "label": label,
