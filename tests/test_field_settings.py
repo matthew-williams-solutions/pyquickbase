@@ -1,5 +1,7 @@
 """Tests for field settings, read back on `Field` and written by name, and for writing addresses."""
 
+import inspect
+import re
 from dataclasses import fields as dataclass_fields
 from typing import Any
 
@@ -19,7 +21,8 @@ def test_every_setting_is_taken_and_documented_by_both_changes(change: type[Any]
     names = {item.name for item in dataclass_fields(change)}
     for name in FIELD_SETTINGS:
         assert name in names
-        assert f"        {name}:" in (change.__doc__ or "")
+        # Python 3.13 strips a docstring's indentation, so match the argument at any indent.
+        assert re.search(rf"^\s+{name}:", inspect.getdoc(change) or "", re.MULTILINE), name
 
 
 def test_every_setting_is_read_back_and_passed_by_a_policy() -> None:
