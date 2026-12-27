@@ -68,7 +68,7 @@ def test_a_policy_leaves_out_the_fields_it_hides() -> None:
 
 
 def test_a_policy_that_changes_no_schema_hides_it() -> None:
-    policy = bind(allow.read(TASKS), allow.update(TASKS))
+    policy = bind(allow.read(TASKS), allow.update(TASKS, ["Title"]))
     with client([field(6, "Title", "View")], policy=policy) as qb:
         with pytest.raises(PolicyRefusedError, match="may change how the table is built"):
             qb.app("bq1234567").table("Tasks").field_access()
