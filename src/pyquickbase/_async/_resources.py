@@ -1642,17 +1642,25 @@ class AsyncTable:
         body = await self._query_body(where, None, None)
         return (await self._fetch_page({**body, "select": [RECORD_ID_FIELD]}, 1, 0)).total
 
+    async def _current_user_defaults(self) -> frozenset[str]:
+        """The IDs of the user fields that start with the person who adds the record."""
+        return frozenset(str(item.id) for item in await self.fields() if item.default_current_user)
+
     async def _write(
         self,
         rows: list[dict[str, Any]],
         merge_field_id: int | None,
         batch_size: int,
         timeout: float | None = None,
+        *,
+        creates: bool = True,
     ) -> WriteResult:
         info = await self.info()
         table_id = info.id
         result = WriteResult()
-        for start, end in split_batches(rows, batch_size):
+        # Only a new record can get the broken user, so an update needs no extra requests.
+        apart = await self._current_user_defaults() if creates else ()
+        for start, end in split_batches(rows, batch_size, apart):
             body: dict[str, Any] = {"to": table_id, "data": rows[start:end]}
             if merge_field_id is not None:
                 body["mergeFieldId"] = merge_field_id
@@ -1758,7 +1766,7 @@ class AsyncTable:
         given = given_rows(records)
         built = await self._with_fields(lambda fields: build_rows(given, FieldIndex(fields)))
         require_field(built, RECORD_ID_FIELD, "so update() can't tell which record to change")
-        return await self._write(built, RECORD_ID_FIELD, batch_size, timeout)
+        return await self._write(built, RECORD_ID_FIELD, batch_size, timeout, creates=False)
 
     async def upsert(
         self,

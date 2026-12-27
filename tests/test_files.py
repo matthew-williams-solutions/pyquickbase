@@ -121,6 +121,12 @@ def test_batches_follow_the_row_count() -> None:
     assert list(split_batches(rows, 2)) == [(0, 2), (2, 4), (4, 5)]
     assert list(split_batches(rows, 5)) == [(0, 5)]
     assert list(split_batches([], 5)) == []
+    # Rows that set different ones of the fields kept apart start a new request.
+    user = {"8": "u"}
+    mixed = [{"6": "a", **user}, {"6": "b"}, {"6": "c"}, {"6": "d", **user}, {"6": "e", **user}]
+    assert list(split_batches(mixed, 5, {"8"})) == [(0, 1), (1, 3), (3, 5)]
+    assert list(split_batches(mixed, 2, {"8"})) == [(0, 1), (1, 3), (3, 5)]
+    assert list(split_batches(mixed, 5)) == [(0, 5)]
 
 
 def test_batches_split_at_the_size_limit_exactly() -> None:

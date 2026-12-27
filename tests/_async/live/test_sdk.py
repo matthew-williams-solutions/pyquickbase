@@ -988,6 +988,25 @@ async def test_an_address_is_written_by_its_parts(qb: AsyncQuickbase, scratch: A
     assert len(ran.created_ids) == 1
 
 
+async def test_a_current_user_default_holds_in_a_batch_that_sets_it_on_other_rows(
+    qb: AsyncQuickbase, scratch: Any
+) -> None:
+    made = scratch.table(("Title", "text"), ("Code", "text"), ("PM", "user"))
+    table = qb.app(scratch.app_id).table(made.info().id)
+    await table.update_field("PM", properties={"defaultKind": "current_user"})
+    await table.update_field("Code", unique=True)
+    await table.fields(refresh=True)
+    alone = await table.insert([{"Title": "alone"}])
+    me = (await table.get(alone.created_ids[0], select=["PM"]))["PM"]
+    assert me is not None
+    rows = [{"Title": "set", "Code": "a", "PM": me}, {"Title": "left out", "Code": "b"}]
+    # Sent together, Quickbase gives the row without PM a broken user, not the default.
+    inserted = await table.insert([{k: v for k, v in row.items() if k != "Code"} for row in rows])
+    upserted = await table.upsert(rows, merge_on="Code")
+    for record_id in (inserted.created_ids[1], upserted.created_ids[1]):
+        assert (await table.get(record_id, select=["PM"]))["PM"] == me
+
+
 async def test_each_roles_access_to_fields_is_listed(qb: AsyncQuickbase, scratch: Any) -> None:
     table_id = os.environ.get("QB_VIEWABLE_TABLE_ID")
     if not table_id:

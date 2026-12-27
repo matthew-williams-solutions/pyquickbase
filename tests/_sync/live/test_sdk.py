@@ -958,6 +958,25 @@ def test_an_address_is_written_by_its_parts(qb: Quickbase, scratch: Any) -> None
     assert len(ran.created_ids) == 1
 
 
+def test_a_current_user_default_holds_in_a_batch_that_sets_it_on_other_rows(
+    qb: Quickbase, scratch: Any
+) -> None:
+    made = scratch.table(("Title", "text"), ("Code", "text"), ("PM", "user"))
+    table = qb.app(scratch.app_id).table(made.info().id)
+    table.update_field("PM", properties={"defaultKind": "current_user"})
+    table.update_field("Code", unique=True)
+    table.fields(refresh=True)
+    alone = table.insert([{"Title": "alone"}])
+    me = (table.get(alone.created_ids[0], select=["PM"]))["PM"]
+    assert me is not None
+    rows = [{"Title": "set", "Code": "a", "PM": me}, {"Title": "left out", "Code": "b"}]
+    # Sent together, Quickbase gives the row without PM a broken user, not the default.
+    inserted = table.insert([{k: v for k, v in row.items() if k != "Code"} for row in rows])
+    upserted = table.upsert(rows, merge_on="Code")
+    for record_id in (inserted.created_ids[1], upserted.created_ids[1]):
+        assert (table.get(record_id, select=["PM"]))["PM"] == me
+
+
 def test_each_roles_access_to_fields_is_listed(qb: Quickbase, scratch: Any) -> None:
     table_id = os.environ.get("QB_VIEWABLE_TABLE_ID")
     if not table_id:
