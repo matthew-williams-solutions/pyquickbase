@@ -256,12 +256,60 @@ def build_rows(rows: Iterable[RowInput], fields: FieldIndex) -> list[dict[str, d
         cells: dict[str, dict[str, Any]] = {}
         for ref, value in row.items():
             item = fields.resolve(ref)
-            key = str(item.id)
-            if key in cells:
-                raise InvalidValueError(f"Row {index} sets field {key} more than once.")
-            cells[key] = {"value": _cell_value(item, value, index)}
+            given = (
+                address_cells(item, value, index, fields)
+                if item.type == ADDRESS_TYPE
+                else [(item, value)]
+            )
+            for target, cell in given:
+                key = str(target.id)
+                if key in cells:
+                    raise InvalidValueError(f"Row {index} sets field {key} more than once.")
+                cells[key] = {"value": _cell_value(target, cell, index)}
         built.append(cells)
     return built
+
+
+ADDRESS_TYPE = "address"
+# Other names people and models give the parts of an address, beside those in ADDRESS_PARTS.
+ADDRESS_ALIASES: Mapping[str, str] = {
+    "street": "street_1",
+    "street1": "street_1",
+    "street2": "street_2",
+    "state": "region",
+    "province": "region",
+    "postal": "postal_code",
+    "zip": "postal_code",
+    "zip_code": "postal_code",
+    "postcode": "postal_code",
+}
+
+
+def address_part(name: str) -> str:
+    """The part of an address a name means, such as `region` for `state`."""
+    key = name.strip().casefold().replace(" ", "_").replace("-", "_")
+    return ADDRESS_ALIASES.get(key, key)
+
+
+def address_cells(item: Field, value: Any, row: int, fields: FieldIndex) -> list[tuple[Field, Any]]:
+    """The part fields an address writes, as `(field, value)`. Quickbase refuses the address
+    field itself, and takes each part, which has its own field."""
+    if not isinstance(value, Mapping):
+        raise InvalidValueError(
+            f"Row {row} sets address {item.label!r} to something other than a mapping of its "
+            f"parts, such as {{'city': ...}}. Its parts are: {', '.join(item.address_parts)}."
+        )
+    found: list[tuple[Field, Any]] = []
+    for name, part_value in cast(Mapping[Any, Any], value).items():
+        part = address_part(name) if isinstance(name, str) else None
+        field_id = item.address_parts.get(part) if part is not None else None
+        if field_id is None:
+            raise InvalidValueError(
+                f"Row {row} sets {name!r} on address {item.label!r}, which isn't one of its "
+                f"parts: {', '.join(item.address_parts)}."
+            )
+        found.append((fields.resolve(field_id), part_value))
+    return found
 
 
 def custom_key_refusal(fields: FieldIndex, key_field_id: int) -> InvalidValueError:

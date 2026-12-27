@@ -65,7 +65,7 @@ field made through the API. See [API notes](api-notes.md#formulas).
 | `user` | One Quickbase user | A [`User`](reference/records.md#User), or `{"id": ...}` | `User` | `None` | Yes, such as `User()` |
 | `multiuser` | Several users | A list of `User`, or of `{"id": ...}` | A list of `User` | `[]` | No, though the Quickbase interface can make one |
 | `file` | An attachment | [`FileUpload`](guides/files.md) | [`FileAttachment`](reference/files.md#FileAttachment) | `None` | No |
-| `address` | An address, as display text | Read-only: write its subfields | `str` | `""` | No |
+| `address` | An address, as display text | A mapping of its parts, such as `{"city": "Hartford"}`. See [Addresses](#addresses) | `str` | `""` | No |
 
 A query only returns a table's default fields unless you pass `select`, and built-in fields such as
 `Record Owner` may not be among them.
@@ -107,6 +107,30 @@ print(budget.decimal_places, budget.raw["properties"])
 0 places. `Field.raw` holds everything Quickbase returned for a field, including settings the SDK has
 no attribute for.
 
+[`Field`](reference/fields.md#Field) reads the common settings back as attributes, and a [schema plan](guides/schema.md#planning-changes-before-making-them)'s
+[`CreateField`](reference/schema-plans.md#CreateField) and [`UpdateField`](reference/schema-plans.md#UpdateField) set them by the same names. A plan blocks a setting on a type it
+doesn't fit, and finds one the field already has to be no change. Each was set and read back live:
+
+| Name | Quickbase's name | Fits | What it does |
+|---|---|---|---|
+| `default` | `defaultValue` | Any type but a formula | The value a new record starts with, as text, such as `"Open"`, `"5"`, or `"1"` for a checked checkbox |
+| `default_today` | `defaultToday` | `date` | A new record starts with today's date |
+| `default_current_user` | `defaultKind` | `user` | A new record starts with the person who adds it |
+| `allow_new_choices` | `allowNewChoices` | `text-multiple-choice`, `multitext` | People may add their own choices |
+| `decimal_places` | `decimalPlaces` | `numeric`, `currency`, `percent` | Decimal places shown |
+| `thousands_separators` | `commaStart` | `numeric`, `currency`, `percent` | Shows separators, such as 1,000 |
+| `blank_is_zero` | `blankIsZero` | `numeric`, `currency`, `percent` | Calculations treat an empty number as 0 |
+| `totals` | `doesTotal` | `numeric`, `currency`, `percent` | Reports show its total |
+| `averages` | `doesAverage` | `numeric`, `currency`, `percent` | Reports show its average |
+| `currency_symbol` | `currencySymbol` | `currency` | The symbol it shows, such as `€` |
+| `max_length` | `maxLength` | `text`, `text-multi-line` | The most characters it takes, where 0 is no limit |
+| `lines` | `numLines` | `text-multi-line` | How many lines its box shows on forms. Quickbase refuses it on `text` |
+| `append_only` | `appendOnly` | `text-multi-line`, `rich-text` | Each change adds a dated entry instead of replacing the text |
+| `link_text` | `appearsAs` | `url`, including a formula button | The text the link shows instead of its address |
+
+On a client with a [policy](policies/index.md), a user field's `default` reads as empty, because it would
+name a person.
+
 A few settings go beside `properties` rather than inside it, and Quickbase refuses them inside it.
 [`create_field()`](reference/fields.md#Table-create_field), [`update_field()`](reference/fields.md#Table-update_field), and [`ensure_field()`](reference/fields.md#Table-ensure_field) take them as arguments:
 
@@ -119,7 +143,38 @@ A few settings go beside `properties` rather than inside it, and Quickbase refus
 | `appears_by_default` | `appearsByDefault` | Returns the field from a query without `select` |
 | `add_to_forms` | `addToForms` | Adds the field to the table's forms. Only `create_field()` takes it, as Quickbase never reports it |
 
+`Field.bold`, `Field.no_wrap`, and `Field.find_enabled` read the first three back.
+
 ```python
 tasks.create_field("Priority", "text", help_text="High, Medium, or Low", bold=True)
 tasks.update_field("Priority", find_enabled=False)
 ```
+
+## Addresses
+
+An `address` field holds several parts, each a field of its own, such as `City` and `Postal Code`.
+Quickbase refuses a write to the address itself, and the parts of two addresses on one table have
+the same labels. So write an address as a mapping of its parts, and each goes to its own field:
+
+```python
+customers.insert(
+    [
+        {
+            "Name": "Acme",
+            "Billing Address": {
+                "street_1": "1 Main St",
+                "city": "Hartford",
+                "region": "Connecticut",
+                "postal_code": "06103",
+            },
+        }
+    ]
+)
+```
+
+The parts are `street_1`, `street_2`, `city`, `region`, `postal_code`, and `country`, and `state` and
+`zip` work too. A part left out keeps its value, and `None` clears it. `region` only takes Quickbase's
+list of US states, such as `Connecticut` rather than `CT`, and `country` starts as `United States`.
+The address reads back as one line of text, such as `1 Main St, Hartford, Connecticut 06103`.
+`Field.address_parts` gives each part's field ID, to read the parts on their own, and a part's
+`Field.address_field_id` names its address.

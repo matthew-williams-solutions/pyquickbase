@@ -1279,6 +1279,51 @@ async def test_a_setting_a_field_already_has_is_no_change() -> None:
     assert plan.changes[0].status == "already_done"
 
 
+async def test_a_policy_shows_the_settings_a_plan_compares() -> None:
+    # A policy used to drop these properties, so every setting read as unset and looked like a
+    # change, and Field couldn't show them.
+    fake = FakeApp()
+    hours = next(item for item in fake.fields[TASKS] if item["label"] == "Hours")
+    hours["properties"] = {"commaStart": 4, "blankIsZero": True, "doesTotal": True,
+                           "defaultValue": "0"}  # fmt: skip
+    policy = fake.bind(allow.read(tables.all(), fields.all()), ANY_SCHEMA)
+    async with client(fake, policy=policy) as qb:
+        app = qb.app(APP)
+        plan = await app.preview_schema_changes(
+            [UpdateField(table="Tasks", field="Hours", thousands_separators=True, totals=True,
+                         blank_is_zero=True, default="0")]
+        )  # fmt: skip
+        found = next(f for f in await app.table(TASKS).fields() if f.label == "Hours")
+    assert plan.changes[0].status == "already_done", plan.changes[0]
+    assert (found.thousands_separators, found.blank_is_zero, found.totals, found.default) == (
+        True, True, True, "0"
+    )  # fmt: skip
+
+
+async def test_a_plan_sets_text_link_and_report_settings() -> None:
+    fake = FakeApp()
+    policy = fake.bind(allow.read(tables.all(), fields.all()), ANY_SCHEMA)
+    changes = [
+        CreateField(table="Tasks", label="Notes", type="text-multi-line", lines=6,
+                    max_length=500, append_only=True),
+        CreateField(table="Tasks", label="Cost", type="currency", currency_symbol="€",
+                    totals=True, averages=False),
+        CreateField(table="Tasks", label="Map", type="url", link_text="Open map"),
+        UpdateField(table="Tasks", field="Code", max_length=12),
+    ]  # fmt: skip
+    async with client(fake, policy=policy) as qb:
+        app = qb.app(APP)
+        plan = await app.preview_schema_changes(changes)
+        assert not plan.blockers, plan.blockers
+        assert plan.changes[3].settings["max_length"].after == 12
+        await app.apply_schema_changes(plan)
+    props = {item["label"]: item.get("properties", {}) for item in fake.fields[TASKS]}
+    assert props["Notes"] == {"numLines": 6, "maxLength": 500, "appendOnly": True}
+    assert props["Cost"] == {"currencySymbol": "€", "doesTotal": True, "doesAverage": False}
+    assert props["Map"] == {"appearsAs": "Open map"}
+    assert props["Code"] == {"maxLength": 12}
+
+
 @pytest.mark.parametrize(
     ("change", "match"),
     [
@@ -1290,6 +1335,12 @@ async def test_a_setting_a_field_already_has_is_no_change() -> None:
          "The current user as the default only fits a field of type user"),
         (UpdateField(table="Tasks", field="Double", blank_is_zero=True, default="1"),
          "A default value doesn't fit a formula field"),
+        (UpdateField(table="Tasks", field="Code", lines=3),
+         "Lines shown only fits a field of type text-multi-line, not text"),
+        (UpdateField(table="Tasks", field="Hours", link_text="Go"),
+         "Link text only fits a field of type url, not numeric"),
+        (UpdateField(table="Tasks", field="Hours", currency_symbol="€"),
+         "A currency symbol only fits a field of type currency, not numeric"),
     ],
 )  # fmt: skip
 async def test_a_setting_that_doesnt_fit_the_field_blocks_the_plan(change: Any, match: str) -> None:
