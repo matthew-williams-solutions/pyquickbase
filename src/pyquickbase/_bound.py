@@ -1618,6 +1618,16 @@ class BoundPolicy:
         text = json.dumps(self._state(), sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(text.encode()).hexdigest()[:32]
 
+    @property
+    def _rules_hash(self) -> str:
+        """A fingerprint of the rules alone, without the schema they were bound to. A schema plan's
+        confirmation holds this one: the plan is checked against the schema again when it's applied,
+        so a field added elsewhere needn't undo it."""
+        state = self._state()
+        kept = ("app_id", "offline", "rules", "custom", "rows", "row_fields", "new_fields")
+        text = json.dumps({key: state[key] for key in kept}, sort_keys=True, separators=(",", ":"))
+        return hashlib.sha256(text.encode()).hexdigest()[:32]
+
     def to_json(self) -> str:
         """Save the bound policy, to use in another process without binding again.
 

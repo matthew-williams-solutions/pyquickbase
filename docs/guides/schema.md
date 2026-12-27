@@ -266,7 +266,7 @@ administrator's token can read these, as with the Usage page. A
 ## Planning changes before making them
 
 [`preview_schema_changes()`](../reference/schema-plans.md#App-preview_schema_changes) checks a list of changes against the app as it is, and says what each would do without
-making it. [`apply_schema_changes()`](../reference/schema-plans.md#App-apply_schema_changes) then makes them, in order, if the app hasn't changed since.
+making it. [`apply_schema_changes()`](../reference/schema-plans.md#App-apply_schema_changes) then makes them, in order, if they'd still do the same thing. A plan that only adds things holds while the rest of the app changes. One that changes or deletes anything needs the tables it touches to be as they were.
 
 ```python
 from pyquickbase import CreateField, CreateRelationship, CreateSummaryField, DeleteField

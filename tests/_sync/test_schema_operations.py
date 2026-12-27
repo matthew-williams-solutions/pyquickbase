@@ -110,6 +110,95 @@ def test_a_confirmation_is_refused_once_the_schema_changes() -> None:
     assert not fake.writes()
 
 
+def adding(label: str, table: str = "Tasks", **more: Any) -> dict[str, Any]:
+    return {"action": "create_field", "table": table, "label": label, "type": "text", **more}
+
+
+def preview(fake: FakeApp, key: bytes, *changes: dict[str, Any]) -> str:
+    """A confirmation from a client whose policy is bound to the app as it is now."""
+    with client(fake, policy=builder(fake), confirmation_key=key) as qb:
+        operation = qb.app(APP).operation("preview_schema_changes")
+        return (operation.run({"changes": list(changes)})).confirmation
+
+
+def apply(fake: FakeApp, key: bytes, confirmation: str, *changes: dict[str, Any]) -> Any:
+    with client(fake, policy=builder(fake), confirmation_key=key) as qb:
+        operation = qb.app(APP).operation("apply_schema_changes")
+        return operation.run({"changes": list(changes), "confirmation": confirmation})
+
+
+def builder(fake: FakeApp) -> Any:
+    verbs = ("create_field", "update_field", "delete_field", "formula", "summary")
+    return fake.bind(allow.read(tables.all()), allow.schema(tables.all(), *verbs))
+
+
+@pytest.mark.parametrize("table", ["Projects", "Tasks"])
+def test_changes_that_only_add_can_be_planned_side_by_side(table: str) -> None:
+    fake, key = FakeApp(), bytes(range(32))
+    first, second = adding("Phase"), adding("Region", table)
+    confirmed = [preview(fake, key, first), preview(fake, key, second)]
+    apply(fake, key, confirmed[0], first)
+    # The app has gained a field, and the client's policy is bound to it as it is now.
+    apply(fake, key, confirmed[1], second)
+    assert fake.writes() == [("POST", "/fields")] * 2
+
+
+def test_an_addition_is_refused_once_its_name_is_taken() -> None:
+    fake, key = FakeApp(), bytes(range(32))
+    confirmed = preview(fake, key, adding("Phase"))
+    apply(
+        fake,
+        key,
+        preview(fake, key, adding("Phase", type="date")),
+        adding("Phase", type="date"),
+    )
+    with pytest.raises(InvalidConfirmationError, match="the schema has changed since"):
+        apply(fake, key, confirmed, adding("Phase"))
+    assert fake.writes() == [("POST", "/fields")]
+
+
+def test_an_addition_is_refused_once_a_field_it_uses_changes() -> None:
+    fake, key = FakeApp(), bytes(range(32))
+    change = adding("Twice", type="text", formula='[Code] & "!"')
+    confirmed = preview(fake, key, change)
+    fake.fields[TASKS][7]["unique"] = True  # Code
+    with pytest.raises(InvalidConfirmationError, match="the schema has changed since"):
+        apply(fake, key, confirmed, change)
+    assert not fake.writes()
+
+
+def test_a_summary_is_refused_once_a_field_its_filter_uses_changes() -> None:
+    fake, key = FakeApp(), bytes(range(32))
+    change = {
+        "action": "create_summary_field", "child_table": "Tasks", "foreign_key": "Project",
+        "label": "Open Tasks", "function": "count", "where": "{7.EX.'Open'}",
+    }  # fmt: skip
+    confirmed = preview(fake, key, change)
+    fake.fields[TASKS][6]["label"] = "State"  # Status
+    with pytest.raises(InvalidConfirmationError, match="the schema has changed since"):
+        apply(fake, key, confirmed, change)
+    assert not fake.writes()
+
+
+def test_a_change_to_a_field_holds_while_other_tables_gain_fields() -> None:
+    fake, key = FakeApp(), bytes(range(32))
+    change = {"action": "update_field", "table": "Tasks", "field": "Code", "label": "Ref"}
+    confirmed = preview(fake, key, change)
+    apply(
+        fake,
+        key,
+        preview(fake, key, adding("Region", "Projects")),
+        adding("Region", "Projects"),
+    )
+    apply(fake, key, confirmed, change)
+    # Its own table is another matter, as what's changed there may depend on what was added.
+    change = {"action": "delete_field", "table": "Tasks", "field": "Ref"}
+    confirmed = preview(fake, key, change)
+    apply(fake, key, preview(fake, key, adding("Phase")), adding("Phase"))
+    with pytest.raises(InvalidConfirmationError, match="the schema has changed since"):
+        apply(fake, key, confirmed, change)
+
+
 def test_a_plan_with_blockers_or_nothing_to_do_gives_no_confirmation() -> None:
     fake = FakeApp()
     with client(fake) as qb:

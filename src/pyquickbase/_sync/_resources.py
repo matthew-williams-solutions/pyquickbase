@@ -805,10 +805,12 @@ class App:
         return Planner(self).plan(changes)
 
     def apply_schema_changes(self, plan: SchemaPlan) -> SchemaChangeResult:
-        """Make the changes in a plan, in order, if the app hasn't changed since it was made.
+        """Make the changes in a plan, in order, if they'd still do what the plan says.
 
-        The changes are planned again first, and nothing is sent unless that finds the same
-        schema and nothing stopping them. Quickbase has no way to undo a change, so if one fails,
+        The changes are planned again first, and nothing is sent if that comes out differently or
+        finds something stopping them. A plan that only adds things holds while the rest of the app
+        changes. One that changes or deletes anything needs the tables it touches to be as they
+        were. Quickbase has no way to undo a change, so if one fails,
         the ones before it stay made, and the ones after it aren't attempted.
 
         Args:
@@ -3915,7 +3917,7 @@ class AppOperation:
         plan = Planner(self._app).plan(changes)
         transport = self._app._transport  # pyright: ignore[reportPrivateUsage]
         bound = schema_binding(
-            self._app.id, canonical_changes(changes), plan.fingerprint, transport.policy_hash
+            self._app.id, canonical_changes(changes), plan.fingerprint, transport.rules_hash
         )
         key = transport.confirmation_key
         if self._name == "preview_schema_changes":

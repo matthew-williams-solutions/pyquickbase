@@ -131,6 +131,11 @@ class AsyncTransport:
         return None if self.policy is None else self.policy.hash
 
     @property
+    def rules_hash(self) -> str | None:
+        """The hash of the policy's rules alone, which a schema plan's confirmation is bound to."""
+        return None if self.policy is None else self.policy._rules_hash  # pyright: ignore[reportPrivateUsage]
+
+    @property
     def limited(self) -> bool:
         """Whether the client has a policy."""
         return self.policy is not None

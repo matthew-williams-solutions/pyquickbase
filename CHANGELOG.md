@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- A schema plan and its confirmation now hold while other parts of the app change, so several can be
+  made side by side and then applied one after another. A plan that only adds tables, fields or
+  links holds as long as it would still do the same thing. One that changes or deletes anything
+  still needs the tables it touches to be as they were. Before, any table or field added anywhere
+  in the app made every confirmation from a client with a policy stale.
+
 ## [1.6.0] - 2026-12-27
 
 This release lets a policy allow rich text and URL formulas, so an agent can build progress bars,
