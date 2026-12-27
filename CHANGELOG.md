@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-27
+
+This release lets a policy allow rich text and URL formulas, so an agent can build progress bars,
+status labels and buttons.
+
 ### Added
 
 - `allow.schema(..., "rich_formula")` lets a client with a policy make and change formulas whose
