@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Applying a schema plan reads each table once, rather than before and after every lookup and summary
+  field. A lookup with a label takes 2 requests instead of 7, and a summary 1 instead of 5. If someone
+  else adds the same lookup while a plan is being applied, the table can end up with both.
+  `ensure_lookup_field()`, `ensure_summary_field()`, and `ensure_count_field()` still read the fields
+  first.
+
+### Fixed
+
+- `create_relationship()` takes any number of `lookup_fields`. Quickbase refuses more than 9 in one
+  request, so the rest are added in further requests.
+
 ## [1.4.0] - 2026-12-27
 
 This release changes an app's name, description, and variables, and lets the record operations write files

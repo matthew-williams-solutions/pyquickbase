@@ -463,6 +463,13 @@ Tested on 2026-11-03 and 2026-11-04 in a real app, using `POST /tables/{child}/r
 |---|---|
 | `lookupFieldIds` | **The parent's field IDs, and it adds to the existing lookups.** Sending an existing lookup's ID, which is on the child, looked up whichever parent field has that number, and created a field nobody asked for |
 | A new lookup's label | `<Foreign key's label> - <Field>`, such as `Buyer - Name` on a parent whose record name is `Client`, and it can be renamed |
+| Several lookups in one request | **At most 9, though the error says 10.** 10 or 11 are 400, `Can only add a max of 10 lookup fields`, both here and in `POST /tables/{child}/relationship`. The limit is for each request: 4 more on the same relationship made 13. Live API, 2026-12-27 |
+| Several summaries in one request | At most 10. 11 are 400, `Can only add a max of 10 summary fields`. 6 lookups and 6 summaries together worked. Live API, 2026-12-27 |
+| `lookupFields` and `summaryFields` in the response | Every one on the relationship, new and old, each with only `id`, `label`, and `type`. **Nothing says which are new, or which parent field a lookup shows.** New lookups were numbered in the order of the parent's field IDs, not the order sent. Live API, 2026-12-27 |
+| Looking up a field that already has a lookup | **Makes a second lookup**, labeled with a `2` on the end, such as `Project - Name2`. The same field twice in one request is 400, `Duplicate lookup field ids found`. Live API, 2026-12-27 |
+| A label for a new lookup | Can't be given. An object in `lookupFieldIds` is 400, `must be integer`, and an unknown key such as `lookupFields` is ignored with 200. Live API, 2026-12-27 |
+| A new label that's already used | Quickbase adds a `2` to a lookup's or a summary's label instead of refusing it. Live API, 2026-12-27 |
+| One refused field among good ones | 400, and **none of them is made**, for a lookup of a missing or `dblink` field, and for a refused summary beside good summaries or a good lookup. Live API, 2026-12-27 |
 | A second `POST /tables/{child}/relationship` to the same parent | **Makes another relationship**, even with the same foreign key label |
 | `accumulationType` values | The API lists `AVG`, `SUM`, `MAX`, `MIN`, `STD-DEV`, `COUNT`, `COMBINED-TEXT`, `COMBINED-USER`, and `DISTINCT-COUNT`, in capitals |
 | Summaries that worked | `SUM` of numeric and currency, `AVG` and `STD-DEV` of numeric, `MAX` and `MIN` of numeric and date, `DISTINCT-COUNT` of numeric and text, `COMBINED-TEXT` of text, and `COMBINED-USER` of user. Each kept the child's type, except that `AVG`, `STD-DEV`, and `DISTINCT-COUNT` are numeric, and the combined ones are `multitext` and `multiuser` |

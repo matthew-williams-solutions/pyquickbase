@@ -189,6 +189,8 @@ class FakeApp:
 
     def _create_relationship(self, child: str, body: dict[str, Any]) -> httpx.Response:
         parent = body["parentTableId"]
+        if len(body.get("lookupFieldIds", [])) > 9:
+            return self._refuse("Invalid input", "Can only add a max of 10 lookup fields.")
         key = {"id": self.new_id(), "label": body["foreignKeyField"]["label"],
                "fieldType": "numeric", "properties": {"foreignKey": True}}  # fmt: skip
         self.fields[child].append(key)
@@ -204,6 +206,8 @@ class FakeApp:
         ]  # fmt: skip
         self.fields[parent] += added
         self.parent_links[key["id"]] = [item["id"] for item in added]
+        if body.get("lookupFieldIds"):
+            return self._add_to_relationship(child, key["id"], body)
         return httpx.Response(200, json=created)
 
     def _add_to_relationship(
@@ -212,27 +216,53 @@ class FakeApp:
         found = next(item for item in self.relationships if item["id"] == relationship_id)
         parent = found["parentTableId"]
         key = next(item for item in self.fields[child] if item["id"] == relationship_id)
-        for target in body.get("lookupFieldIds", []):
+        targets = body.get("lookupFieldIds", [])
+        if len(targets) > 9:
+            return self._refuse("Invalid input", "Can only add a max of 10 lookup fields.")
+        shown_types = {item["id"]: item["fieldType"] for item in self.fields[parent]}
+        if any(shown_types.get(n) in (None, "file", "dblink", "predecessor") for n in targets):
+            return self._refuse("Bad Request", "These field ids can not be lookup fields.")
+        old = self._derived(child, "lookup", relationship_id)
+        for target in sorted(targets):
             shown = next(item for item in self.fields[parent] if item["id"] == target)
-            if shown["fieldType"] in ("file", "dblink", "predecessor"):
-                return self._refuse("Bad Request", "These field ids can not be lookup fields.")
             kind = "text" if shown["fieldType"] == "text-multiple-choice" else shown["fieldType"]
             self.fields[child].append(
-                {"id": self.new_id(), "label": f"{key['label']} - {shown['label']}",
+                {"id": self.new_id(),
+                 "label": self._free_label(child, f"{key['label']} - {shown['label']}"),
                  "fieldType": kind, "mode": "lookup",
                  "properties": {"lookupReferenceFieldId": relationship_id,
                                 "lookupTargetFieldId": target}}
             )  # fmt: skip
         for summary in body.get("summaryFields", []):
             self.fields[parent].append(
-                {"id": self.new_id(), "label": summary["label"], "fieldType": "numeric",
+                {"id": self.new_id(), "label": self._free_label(parent, summary["label"]),
+                 "fieldType": "numeric",
                  "mode": "summary", "properties": {
                      "summaryReferenceFieldId": relationship_id,
                      "summaryTargetFieldId": summary.get("summaryFid", 0),
                      "summaryFunction": summary["accumulationType"],
                      **({"summaryQuery": summary["where"]} if "where" in summary else {})}}
             )  # fmt: skip
-        return httpx.Response(200, json=found)
+        # Quickbase lists every lookup, the new ones first, and says nothing of what they show.
+        lookups = self._derived(child, "lookup", relationship_id)
+        lookups.sort(key=lambda item: item in old)
+        summaries = self._derived(parent, "summary", relationship_id)
+        return httpx.Response(
+            200, json={**found, "lookupFields": lookups, "summaryFields": summaries}
+        )
+
+    def _derived(self, table: str, mode: str, relationship_id: int) -> list[dict[str, Any]]:
+        """A relationship's lookups or summaries, as its response lists them."""
+        return [
+            {"id": item["id"], "label": item["label"], "type": item["fieldType"]}
+            for item in self.fields[table]
+            if item.get("mode") == mode
+            and item["properties"][f"{mode}ReferenceFieldId"] == relationship_id
+        ]
+
+    def _free_label(self, table: str, label: str) -> str:
+        """Quickbase adds a 2 to a new lookup's or summary's label that's taken."""
+        return f"{label}2" if self._label_taken(table, label) else label
 
     def _delete_relationship(self, child: str, relationship_id: int) -> httpx.Response:
         found = next((r for r in self.relationships if r["id"] == relationship_id), None)

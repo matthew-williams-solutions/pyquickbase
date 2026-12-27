@@ -24,6 +24,7 @@ from .._field_settings import FIELD_SETTINGS, setting_misfits, setting_propertie
 from .._formula import field_id_reference, formula_parts, unsafe_functions
 from .._models import RECORD_ID_FIELD, Field, FieldIndex, Relationship, TableInfo
 from .._query import F, compile_where, where_field_ids
+from .._relationships import find_summary, summary_body
 from .._schema_plan import (
     SUMMARY_FUNCTIONS,
     CreateField,
@@ -1284,9 +1285,10 @@ def apply_checked(app: "App", fresh: SchemaPlan) -> SchemaChangeResult:
     applied: list[PlannedChange] = []
     already_done = [item for item in fresh.changes if item.status == "already_done"]
     pending = [item for item in fresh.changes if item.status == "ready"]
+    derived = DerivedFields(app)
     for position, item in enumerate(pending):
         try:
-            _apply(app, item.change)
+            _apply(app, item.change, derived)
         except QuickbaseError as error:
             result = SchemaChangeResult(
                 applied=tuple(applied),
@@ -1307,7 +1309,15 @@ def apply_checked(app: "App", fresh: SchemaPlan) -> SchemaChangeResult:
     return SchemaChangeResult(applied=tuple(applied), already_done=tuple(already_done))
 
 
-def _apply(app: "App", change: SchemaChange) -> None:
+def _apply(app: "App", change: SchemaChange, derived: "DerivedFields") -> None:
+    if isinstance(change, CreateLookupField):
+        derived.add_lookup(change)
+        return
+    if isinstance(change, CreateSummaryField):
+        derived.add_summary(change)
+        return
+    # Any other change can alter what those read, so the next one reads it again.
+    derived.forget()
     if isinstance(change, CreateTable):
         app.create_table(
             change.name,
@@ -1362,27 +1372,170 @@ def _apply(app: "App", change: SchemaChange) -> None:
         )
     else:
         child = app.table(change.child_table)
-        relationship = _find_relationship(child, change.foreign_key)
-        if isinstance(change, CreateLookupField):
-            child.ensure_lookup_field(relationship, change.parent_field, label=change.label)
-        elif isinstance(change, CreateSummaryField):
-            if summary_function(change.function) == "count":
-                child.ensure_count_field(relationship, change.label, where=change.where)
+        _, relationship = derived.relationship(child, change.foreign_key)
+        child.delete_relationship(relationship)
+        derived.forget()
+
+
+class DerivedFields:
+    """Adds a plan's lookups and summaries without reading the app again around each one.
+
+    `Table.ensure_lookup_field()` and `ensure_summary_field()` read the fields before and after they
+    write, as they can't know what else has changed. A plan was checked against the app just before
+    it's applied, so this reads each table once, from the client's cache if the plan's own read is
+    still there, and keeps it until `forget()`. Quickbase's response then says which field is new.
+    """
+
+    def __init__(self, app: "App") -> None:
+        self._app = app
+        self._transport = app._transport  # pyright: ignore[reportPrivateUsage]
+        self._fields: dict[str, list[Field]] = {}
+        self._relationships: dict[str, list[Relationship]] = {}
+        # The lookups made since the fields were read, by child table, foreign key, and target.
+        self._made: dict[tuple[str, int | None, int], tuple[int, str]] = {}
+        # Every field a response has listed, by table, including any the policy hides.
+        self._seen: dict[str, set[int]] = {}
+        self._changed = False
+
+    def forget(self) -> None:
+        """Read from Quickbase from now on, as a change can alter tables the cache still has,
+        such as when deleting a field deletes its lookups on another table."""
+        self._changed = True
+        self._fields.clear()
+        self._relationships.clear()
+        self._made.clear()
+        self._seen.clear()
+
+    def _read(self, table: "Table", *, refresh: bool = False) -> list[Field]:
+        table_id = (table.info()).id
+        if refresh or table_id not in self._fields:
+            self._fields[table_id] = table.fields(refresh=refresh or self._changed)
+        return self._fields[table_id]
+
+    def _resolve(self, table: "Table", ref: FieldRefValue) -> Field:
+        """A field of a table, read again if it isn't there, as a lookup made since isn't."""
+        try:
+            return FieldIndex(self._read(table)).resolve(ref)
+        except UnknownFieldError:
+            return FieldIndex(self._read(table, refresh=True)).resolve(ref)
+
+    def relationship(self, child: "Table", foreign_key: str) -> tuple[str, Relationship]:
+        """The child table's ID, and its relationship by this foreign key."""
+        info = child.info()
+        for refresh in (False, True):
+            labels = {item.id: item.label.casefold() for item in self._read(child, refresh=refresh)}
+            if refresh or info.id not in self._relationships:
+                self._relationships[info.id] = child.relationships(refresh=refresh or self._changed)
+            for item in self._relationships[info.id]:
+                if labels.get(item.foreign_key_field_id or 0) == foreign_key.casefold():
+                    return info.id, item
+        raise UnknownFieldError(f"{info.name} has no relationship by {foreign_key!r}.")
+
+    def _new(
+        self, table_id: str, listed: Sequence[int], made: Sequence[Mapping[str, Any]]
+    ) -> Mapping[str, Any] | None:
+        """The one field in a response that wasn't there before, or None if that isn't clear, as
+        when a policy hides others or someone else added one."""
+        known = {item.id for item in self._fields.get(table_id, ())} | set(listed)
+        seen = self._seen.setdefault(table_id, set())
+        new = [item for item in made if item["id"] not in known and item["id"] not in seen]
+        seen.update(item["id"] for item in made)
+        return new[0] if len(new) == 1 else None
+
+    def add_lookup(self, change: CreateLookupField) -> None:
+        child = self._app.table(change.child_table)
+        child_id, relationship = self.relationship(child, change.foreign_key)
+        parent = self._app.table(relationship.parent_table_id)
+        target = self._resolve(parent, change.parent_field)
+        key = (child_id, relationship.foreign_key_field_id, target.id)
+        found = self._made.get(key) or self._find_lookup(child, key)
+        if found is None:
+            policy = self._transport.policy
+            check_lookup_parent(policy, relationship.parent_table_id, "A lookup")
+            check_readable(target, policy, relationship.parent_table_id, "A lookup")
+            self._check_own(child_id, [relationship.foreign_key_field_id], "A lookup", "lookup")
+            payload = child._send_lookups(relationship, [target.id])  # pyright: ignore[reportPrivateUsage]
+            new = self._new(
+                child_id, relationship.lookup_field_ids, _listed(payload, "lookupFields")
+            )
+            if new is not None:
+                found = (new["id"], new["label"])
             else:
-                child.ensure_summary_field(
-                    relationship,
-                    change.child_field or "",
-                    change.label,
-                    function=change.function,
-                    where=change.where,
+                found = self._find_lookup(child, key, refresh=True)
+            if found is None:
+                raise child._created_but_unseen(f"A lookup of field {target.id}")  # pyright: ignore[reportPrivateUsage]
+            self._transport.fields_created(child_id, {found[0]: found[1]})
+            self._made[key] = found
+        if change.label is not None and found[1] != change.label:
+            child._rename_field(found[0], change.label)  # pyright: ignore[reportPrivateUsage]
+            self._made[key] = (found[0], change.label)
+            if any(item.id == found[0] for item in self._fields.get(child_id, ())):
+                # The fields read before have its old label.
+                del self._fields[child_id]
+
+    def _find_lookup(
+        self, child: "Table", key: tuple[str, int | None, int], *, refresh: bool = False
+    ) -> tuple[int, str] | None:
+        for item in self._read(child, refresh=refresh):
+            shows = (item.lookup_reference_field_id, item.lookup_target_field_id)
+            if item.mode == "lookup" and shows == key[1:]:
+                return item.id, item.label
+        return None
+
+    def _check_own(self, table_id: str, ids: Sequence[int | None], what: str, verb: Any) -> None:
+        index = FieldIndex(self._fields[table_id])
+        for field_id in ids:
+            if field_id is not None:
+                check_readable(
+                    index.resolve(field_id), self._transport.policy, table_id, what, verb
                 )
+
+    def add_summary(self, change: CreateSummaryField) -> None:
+        child = self._app.table(change.child_table)
+        child_id, relationship = self.relationship(child, change.foreign_key)
+        parent = self._app.table(relationship.parent_table_id)
+        parent_id = relationship.parent_table_id
+        policy = self._transport.policy
+        function = summary_function(change.function) or change.function
+        target_id = None
+        if function != "count":
+            target_id = (self._resolve(child, change.child_field or "")).id
+        clause = None
+        if change.where is not None:
+            clause = compile_where(change.where, FieldIndex(self._read(child)))
+            check_filterable(clause, policy, child_id, "A summary")
+        clause = limited_where(policy, child_id, clause)
+        code = quickbase_function(function)
+        wanted = (relationship, change.label, code, target_id, clause, policy)
+        if find_summary(self._read(parent), *wanted) is not None:
+            return
+        shown = [relationship.foreign_key_field_id, target_id]
+        self._check_own(child_id, shown, "A summary", "summary")
+        payload = child._send_derived(  # pyright: ignore[reportPrivateUsage]
+            relationship,
+            {"summaryFields": [summary_body(change.label, code, target_id, clause)]},
+        )
+        new = self._new(
+            parent_id, relationship.summary_field_ids, _listed(payload, "summaryFields")
+        )
+        # Quickbase adds a number to a label that's taken, such as by a field the policy hides.
+        if new is None or new["label"].casefold() != change.label.casefold():
+            created = find_summary(self._read(parent, refresh=True), *wanted)
+            if created is None:
+                raise child._created_but_unseen(f"Summary {change.label!r}")  # pyright: ignore[reportPrivateUsage]
+            self._transport.fields_created(parent_id, {created.id: created.label})
         else:
-            child.delete_relationship(relationship)
+            self._transport.fields_created(parent_id, {new["id"]: new["label"]})
 
 
-def _find_relationship(child: "Table", foreign_key: str) -> Relationship:
-    labels = {item.id: item.label.casefold() for item in child.fields(refresh=True)}
-    for relationship in child.relationships(refresh=True):
-        if labels.get(relationship.foreign_key_field_id or 0) == foreign_key.casefold():
-            return relationship
-    raise UnknownFieldError(f"{(child.info()).name} has no relationship by {foreign_key!r}.")
+def _listed(payload: Any, name: str) -> list[Mapping[str, Any]]:
+    """The fields of a kind that a relationship's response lists, or none if it can't be read."""
+    if not isinstance(payload, Mapping):
+        return []
+    found = cast(Mapping[str, Any], payload).get(name)
+    items = cast(list[Any], found) if isinstance(found, list) else []
+    return [
+        cast(Mapping[str, Any], item)
+        for item in items
+        if isinstance(item, Mapping) and "id" in item and isinstance(item.get("label"), str)  # pyright: ignore[reportUnknownMemberType]
+    ]

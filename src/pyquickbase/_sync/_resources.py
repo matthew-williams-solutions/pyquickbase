@@ -127,6 +127,7 @@ from .._preview import (
     merge_rows,
 )
 from .._query import F, FieldRef, FieldRefs, WhereExpression, build_query_body, compile_where
+from .._relationships import find_summary, summary_body
 from .._schema import SchemaCache
 from .._schema_operations import (
     DEFAULT_MAX_CHANGES,
@@ -940,12 +941,8 @@ class App:
         return f"{type(self).__name__}({self._id!r})"
 
 
-def _same_filter(found: Field, clause: str | None, policy: BoundPolicy | None) -> bool:
-    """Whether an existing summary has this filter. A policy hides a filter that uses a field the
-    client can't read, so then it can't be compared, and only the rest of the summary is."""
-    if policy is not None and found.summary_query is None and clause is not None:
-        return True
-    return (found.summary_query or None) == (clause or None)
+_LOOKUPS_AT_ONCE = 9
+"""The most lookups one request may add. Quickbase's error says 10, but it refuses 10."""
 
 
 def _same_property(key: str, current: Any, wanted: Any) -> bool:
@@ -2622,6 +2619,14 @@ class Table:
         self._forget_fields(table_id)
         return parse(field_from_api, payload, "field")
 
+    def _rename_field(self, field_id: int, label: str) -> None:
+        """Rename a field known to exist, without reading the table's fields to look for it."""
+        table_id = (self.info()).id
+        self._transport.request(
+            "POST", f"/fields/{field_id}", params={"tableId": table_id}, json={"label": label}
+        )
+        self._forget_fields(table_id)
+
     def _check_formula(self, table_id: str, formula: Any) -> None:
         """Refuse a formula that reads what this client can't, when it has a policy."""
         policy = self._transport.policy
@@ -2724,7 +2729,7 @@ class Table:
         """
         table_id = (self.info()).id
         parent_id = (parent.info()).id
-        lookup_ids = parent.resolve_field_ids(lookup_fields)
+        lookup_ids = list(dict.fromkeys(parent.resolve_field_ids(lookup_fields)))
         for lookup_id in lookup_ids:
             self._check_parent_field(parent, lookup_id, "A lookup")
         payload = self._transport.request(
@@ -2733,16 +2738,54 @@ class Table:
             json={
                 "parentTableId": parent_id,
                 "foreignKeyField": {"label": foreign_key},
-                "lookupFieldIds": lookup_ids,
+                "lookupFieldIds": lookup_ids[:_LOOKUPS_AT_ONCE],
             },
             sources_checked=True,
         )
         self._forget_fields(table_id)
         self._forget_fields(parent_id)
         relationship = parse(relationship_from_api, payload, "relationship")
-        made = [(field["id"], field.get("label", "")) for field in _created_fields(payload)]
-        self._transport.fields_created(table_id, dict(made))
+        self._know_created(table_id, payload)
+        for start in range(_LOOKUPS_AT_ONCE, len(lookup_ids), _LOOKUPS_AT_ONCE):
+            try:
+                payload = self._send_lookups(
+                    relationship, lookup_ids[start : start + _LOOKUPS_AT_ONCE]
+                )
+                relationship = parse(relationship_from_api, payload, "relationship")
+            except QuickbaseError as exc:
+                exc.args = (
+                    f"Relationship {relationship.id} was created with {start} of its "
+                    f"{len(lookup_ids)} lookups, but adding more failed. Use "
+                    f"ensure_lookup_field() to add the rest: {exc}",
+                )
+                exc._changed = True  # pyright: ignore[reportPrivateUsage]
+                raise
+            self._know_created(table_id, payload)
         return relationship
+
+    def _know_created(self, table_id: str, payload: Any) -> None:
+        """Tell the policy about the fields a relationship's response says are on this table."""
+        made = {field["id"]: field.get("label", "") for field in _created_fields(payload)}
+        self._transport.fields_created(table_id, made)
+
+    def _send_lookups(self, relationship: Relationship, target_ids: Sequence[int]) -> Any:
+        """Add lookups of the parent's fields, at most `_LOOKUPS_AT_ONCE`, whose sources were
+        checked. This adds to the existing lookups, even one of the same field, and takes the
+        parent's field IDs, not the child's."""
+        return self._send_derived(relationship, {"lookupFieldIds": list(target_ids)})
+
+    def _send_derived(self, relationship: Relationship, body: Mapping[str, Any]) -> Any:
+        table_id = (self.info()).id
+        payload = self._transport.request(
+            "POST",
+            f"/tables/{table_id}/relationship/{relationship.id}",
+            json=body,
+            parent_table_id=relationship.parent_table_id,
+            sources_checked=True,
+        )
+        self._forget_fields(table_id)
+        self._forget_fields(relationship.parent_table_id)
+        return payload
 
     def ensure_field(
         self,
@@ -2896,16 +2939,7 @@ class Table:
             table_id = (self.info()).id
             self._check_parent_field(parent, target_id, "A lookup")
             self._check_own_fields([relationship.foreign_key_field_id], "A lookup")
-            # This adds to the existing lookups, and takes the parent's field IDs, not the child's.
-            self._transport.request(
-                "POST",
-                f"/tables/{table_id}/relationship/{relationship.id}",
-                json={"lookupFieldIds": [target_id]},
-                parent_table_id=relationship.parent_table_id,
-                sources_checked=True,
-            )
-            self._forget_fields(table_id)
-            self._forget_fields(relationship.parent_table_id)
+            self._send_lookups(relationship, [target_id])
             found = self._find_lookup(relationship, target_id)
             if found is None:
                 raise self._created_but_unseen(f"A lookup of field {target_id}")
@@ -3019,37 +3053,16 @@ class Table:
         clause = limited_where(policy, table_id, clause)
         parent = self._app.table(relationship.parent_table_id)
         fields = parent.fields(refresh=True)
-        found = next((item for item in fields if item.label.casefold() == label.casefold()), None)
+        found = find_summary(fields, relationship, label, function, target_id, clause, policy)
         if found is not None:
-            if (
-                found.mode != "summary"
-                or (found.summary_target_field_id or 0) != (target_id or 0)
-                or found.summary_reference_field_id != relationship.foreign_key_field_id
-                or found.summary_function != function
-                or not _same_filter(found, clause, policy)
-            ):
-                raise SchemaMismatchError(
-                    f"Field {found.label!r} on the parent isn't this summary, so it wasn't changed."
-                )
             return found
-        summary: dict[str, Any] = {"label": label, "accumulationType": function}
-        if target_id is not None:
-            summary["summaryFid"] = target_id
-        if clause is not None:
-            summary["where"] = clause
         shown = [relationship.foreign_key_field_id]
         self._check_own_fields(
             [*shown, target_id] if target_id is not None else shown, "A summary", "summary"
         )
-        self._transport.request(
-            "POST",
-            f"/tables/{table_id}/relationship/{relationship.id}",
-            json={"summaryFields": [summary]},
-            parent_table_id=relationship.parent_table_id,
-            sources_checked=True,
+        self._send_derived(
+            relationship, {"summaryFields": [summary_body(label, function, target_id, clause)]}
         )
-        self._forget_fields(table_id)
-        self._forget_fields(relationship.parent_table_id)
         fields = parent.fields(refresh=True)
         created = next((item for item in fields if item.label.casefold() == label.casefold()), None)
         if created is None:
