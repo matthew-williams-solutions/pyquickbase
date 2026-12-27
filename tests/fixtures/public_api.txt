@@ -149,6 +149,7 @@ class AsyncTable(object)
     async def ensure_lookup_field(self, relationship: Relationship, parent_field: str | int, *, label: str | None = None) -> Field
     async def ensure_relationship(self, parent: 'AsyncTable', *, foreign_key: str) -> Relationship
     async def ensure_summary_field(self, relationship: Relationship, child_field: str | int, label: str, *, function: str = 'sum', where: WhereExpression | str | None = None) -> Field
+    async def field_access(self) -> list[FieldAccess]
     async def field_url(self, field: str | int) -> str
     async def field_usage(self, fields: str | int | Sequence[str | int] | None = None) -> list[FieldUsage]
     async def fields(self, *, refresh: bool = False) -> list[Field]
@@ -173,7 +174,7 @@ class AsyncTable(object)
     def report(self, name_or_id: str) -> 'AsyncReport'
     async def reports(self, *, refresh: bool = False) -> list[ReportInfo]
     async def resolve_field_ids(self, fields: Sequence[str | int]) -> list[int]
-    async def rows_from_file(self, source: str | os.PathLike[str] | IO[str] | IO[bytes], *, columns: Mapping[str, str | int | None] | None = None, skip_read_only: bool = False, format: Literal['csv', 'xlsx'] | None = None, sheet: str | None = None, time_zone: datetime.tzinfo = datetime.timezone.utc, date_format: str | None = None, datetime_format: str | None = None, encoding: str = 'utf-8-sig', delimiter: str | None = None, max_rows: int | None = None, max_unzipped_bytes: int | None = 1000000000) -> FileRows
+    async def rows_from_file(self, source: str | os.PathLike[str] | IO[str] | IO[bytes], *, columns: Mapping[str, str | int | ParentMatch | None] | None = None, skip_read_only: bool = False, format: Literal['csv', 'xlsx'] | None = None, sheet: str | None = None, time_zone: datetime.tzinfo = datetime.timezone.utc, date_format: str | None = None, datetime_format: str | None = None, encoding: str = 'utf-8-sig', delimiter: str | None = None, max_rows: int | None = None, max_unzipped_bytes: int | None = 1000000000) -> FileRows
     async def run_formula(self, formula: str, *, record_id: int | None = None) -> FormulaResult
     async def settings_url(self) -> str
     async def summarize(self, group_by: str | int | F | Period | Sequence[str | int | F | Period] | None = None, *, where: WhereExpression | str | None = None, sum: str | int | F | Sequence[str | int | F] | None = None, avg: str | int | F | Sequence[str | int | F] | None = None, median: str | int | F | Sequence[str | int | F] | None = None, std_dev: str | int | F | Sequence[str | int | F] | None = None, min: str | int | F | Sequence[str | int | F] | None = None, max: str | int | F | Sequence[str | int | F] | None = None, distinct_count: str | int | F | Sequence[str | int | F] | None = None, compare_periods: bool = False, max_records_scanned: int | None = None, page_size: int | None = None) -> list[SummaryRow]
@@ -247,7 +248,7 @@ class CodePageWriteResult(object)
     field content: CodePageContent
     field created: bool
     field previous: CodePageContent | None
-value ColumnMap = Mapping[str, str | int | None]
+value ColumnMap = Mapping[str, str | int | ParentMatch | None]
 class ConfigurationError(QuickbaseError, ValueError)
     def __init__(self, *args: object) -> None
     property doc_url -> str
@@ -394,6 +395,14 @@ class Field(object)
     field totals: bool | None
     field type: str
     field unique: bool
+class FieldAccess(object)
+    def __eq__(self, other)
+    def __init__(self, *, field_id: int, label: str, role_id: int, role: str, access: str) -> None
+    field access: str
+    field field_id: int
+    field label: str
+    field role: str
+    field role_id: int
 value FieldRef = str | int
 value FieldRefs = str | int | F | Sequence[str | int | F]
 class FieldSelector(object)
@@ -503,6 +512,11 @@ class NoLongerAvailableError(APIError)
 class NotFoundError(APIError)
     def __init__(self, summary: str, *, status_code: int = 0, method: str = '', path: str = '', message: str | None = None, description: str | None = None, request_id: str | None = None, quickbase_code: int | None = None) -> None
     property doc_url -> str
+class ParentMatch(object)
+    def __eq__(self, other)
+    def __init__(self, field: str | int, parent_field: str | int) -> None
+    field field: str | int
+    field parent_field: str | int
 class Period(object)
     def __eq__(self, other)
     def __init__(self, field: str | int | F, unit: Literal['day', 'week', 'month', 'quarter', 'year'], time_zone: datetime.tzinfo = datetime.timezone.utc) -> None
@@ -792,6 +806,7 @@ class Table(object)
     def ensure_lookup_field(self, relationship: Relationship, parent_field: str | int, *, label: str | None = None) -> Field
     def ensure_relationship(self, parent: 'Table', *, foreign_key: str) -> Relationship
     def ensure_summary_field(self, relationship: Relationship, child_field: str | int, label: str, *, function: str = 'sum', where: WhereExpression | str | None = None) -> Field
+    def field_access(self) -> list[FieldAccess]
     def field_url(self, field: str | int) -> str
     def field_usage(self, fields: str | int | Sequence[str | int] | None = None) -> list[FieldUsage]
     def fields(self, *, refresh: bool = False) -> list[Field]
@@ -816,7 +831,7 @@ class Table(object)
     def report(self, name_or_id: str) -> 'Report'
     def reports(self, *, refresh: bool = False) -> list[ReportInfo]
     def resolve_field_ids(self, fields: Sequence[str | int]) -> list[int]
-    def rows_from_file(self, source: str | os.PathLike[str] | IO[str] | IO[bytes], *, columns: Mapping[str, str | int | None] | None = None, skip_read_only: bool = False, format: Literal['csv', 'xlsx'] | None = None, sheet: str | None = None, time_zone: datetime.tzinfo = datetime.timezone.utc, date_format: str | None = None, datetime_format: str | None = None, encoding: str = 'utf-8-sig', delimiter: str | None = None, max_rows: int | None = None, max_unzipped_bytes: int | None = 1000000000) -> FileRows
+    def rows_from_file(self, source: str | os.PathLike[str] | IO[str] | IO[bytes], *, columns: Mapping[str, str | int | ParentMatch | None] | None = None, skip_read_only: bool = False, format: Literal['csv', 'xlsx'] | None = None, sheet: str | None = None, time_zone: datetime.tzinfo = datetime.timezone.utc, date_format: str | None = None, datetime_format: str | None = None, encoding: str = 'utf-8-sig', delimiter: str | None = None, max_rows: int | None = None, max_unzipped_bytes: int | None = 1000000000) -> FileRows
     def run_formula(self, formula: str, *, record_id: int | None = None) -> FormulaResult
     def settings_url(self) -> str
     def summarize(self, group_by: str | int | F | Period | Sequence[str | int | F | Period] | None = None, *, where: WhereExpression | str | None = None, sum: str | int | F | Sequence[str | int | F] | None = None, avg: str | int | F | Sequence[str | int | F] | None = None, median: str | int | F | Sequence[str | int | F] | None = None, std_dev: str | int | F | Sequence[str | int | F] | None = None, min: str | int | F | Sequence[str | int | F] | None = None, max: str | int | F | Sequence[str | int | F] | None = None, distinct_count: str | int | F | Sequence[str | int | F] | None = None, compare_periods: bool = False, max_records_scanned: int | None = None, page_size: int | None = None) -> list[SummaryRow]

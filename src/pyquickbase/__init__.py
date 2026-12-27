@@ -23,6 +23,7 @@ from ._models import (
     CodePageWriteResult,
     DeletePreview,
     Field,
+    FieldAccess,
     FieldUsage,
     FileAttachment,
     FileDownload,
@@ -101,7 +102,7 @@ from ._sync._resources import (
     Table,
     TableOperation,
 )
-from ._tabular import ColumnMap, FileFormat, FileLike, FileRowFailure, FileRows
+from ._tabular import ColumnMap, FileFormat, FileLike, FileRowFailure, FileRows, ParentMatch
 from ._version import __version__
 from ._where_data import where_from_dict, where_schema
 from ._write_request import DerivedKind, WriteAction, WriteRequest
@@ -180,6 +181,7 @@ __all__ = [
     "DerivedKind",
     "F",
     "Field",
+    "FieldAccess",
     "FieldRef",
     "FieldRefs",
     "FieldSelector",
@@ -205,6 +207,7 @@ __all__ = [
     "NewRecord",
     "NoLongerAvailableError",
     "NotFoundError",
+    "ParentMatch",
     "Period",
     "PeriodChange",
     "PeriodUnit",

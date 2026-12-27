@@ -3,7 +3,7 @@
 
 import difflib
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import UTC, tzinfo
 from functools import partial
 from typing import TYPE_CHECKING, Any, Self, TypeVar, cast, get_args
@@ -54,6 +54,7 @@ from .._models import (
     DeletePreview,
     DeletePreviewPage,
     Field,
+    FieldAccess,
     FieldIndex,
     FieldsLeftOutPage,
     FieldUsage,
@@ -73,6 +74,7 @@ from .._models import (
     app_info_from_api,
     app_trigger_from_api,
     extend,
+    field_access_from_api,
     field_from_api,
     field_usage_from_api,
     file_download_from_response,
@@ -151,11 +153,15 @@ from .._tabular import (
     FileFormat,
     FileLike,
     FileRows,
+    ParentKeys,
+    ParentMatch,
     RecordWriter,
+    can_match_parents,
     check_read_limits,
     file_cells,
     file_format,
     given_rows,
+    link_parents,
     read_rows,
 )
 from .._write_request import UNSAFE_FORMULA_TYPES
@@ -1109,6 +1115,18 @@ class RecordIterator:
         self._done = not page.has_more
 
 
+@dataclass(frozen=True, slots=True)
+class _FoundParent:
+    """The parent table one of a file's columns names records of."""
+
+    column: str
+    child: Field
+    table: "Table"
+    table_name: str
+    parent_field: Field
+    key_field_id: int
+
+
 class Table:
     """A table in an app. Create one with `app.table("Tasks")`."""
 
@@ -1163,6 +1181,46 @@ class Table:
         fields = parse(lambda rows: tuple(field_from_api(row) for row in rows), payload, "fields")
         self._cache.set(key, fields)
         return list(fields)
+
+    def field_access(self) -> list[FieldAccess]:
+        """List what each of the app's roles may do with each of the table's fields.
+
+        This is each field's own setting, on its Permissions tab in Quickbase. Quickbase has no
+        API for the rest of a role: which tables it opens, whether it adds or deletes records, and
+        which records it sees. A role with no access to the table still shows `Modify` here.
+
+        Returns:
+            A `FieldAccess` for each field and role.
+
+        Raises:
+            PermissionDeniedError: The token's role can't edit the app's structure, so Quickbase
+                leaves this out.
+            PolicyRefusedError: The client's policy allows no schema change on this table. Nothing
+                was sent.
+            UnknownTableError: This app has no such table.
+        """
+        table_id = (self.info()).id
+        policy = self._transport.policy
+        if policy is not None and not policy._shows_role_access(table_id):  # pyright: ignore[reportPrivateUsage]
+            raise PolicyRefusedError(
+                PolicyDecision(
+                    allowed=False,
+                    verb="update_field",
+                    reason="Each role's access to fields is only shown to a client that may change "
+                    "how the table is built",
+                    hint="allow.schema(...)",
+                    table=policy._named_table(table_id),  # pyright: ignore[reportPrivateUsage]
+                )
+            )
+        params = {"tableId": table_id, "includeFieldPerms": "true"}
+        payload = self._transport.request("GET", "/fields", params=params)
+        found = parse(field_access_from_api, payload, "field access")
+        if found is None:
+            raise PermissionDeniedError(
+                "Quickbase only shows each role's access to fields to someone who can edit the "
+                "app's structure."
+            )
+        return found
 
     def relationships(self, *, refresh: bool = False) -> list[Relationship]:
         """List the relationships in which this table is the child. A parent table lists none.
@@ -2096,7 +2154,8 @@ class Table:
         with its row and column, and nothing is written while there are any. Quickbase would
         otherwise empty a number field given text it can't read, without an error.
 
-        It reads the whole file into memory, and contacts Quickbase only for the table's fields.
+        It reads the whole file into memory, and contacts Quickbase only for the table's fields, and
+        to find parents for a `ParentMatch`. A value that finds no parent is an error too.
         The async client reads it on a worker thread, so a large file doesn't stop the event loop.
 
         ```python
@@ -2110,7 +2169,8 @@ class Table:
             source: A path, or an open file: text for CSV, and binary for Excel.
             columns: Which field each column goes in, by label or ID, or None to skip a column,
                 such as `{"Task": "Title", "Notes": None}`. Other columns go in the field with
-                their exact name.
+                their exact name. A `ParentMatch` links each row to the parent whose unique field
+                holds the column's value, such as an ID from another system.
             skip_read_only: Skip columns for fields that can't be written, such as formulas and
                 Date Created, instead of raising an error, as a file from `to_csv()` has them.
             format: `csv` or `xlsx`. By default it's `xlsx` for an `.xlsx` or `.xlsm` path or a
@@ -2137,10 +2197,17 @@ class Table:
             FileTooLargeError: The file is over `max_rows` or `max_unzipped_bytes`.
             InvalidValueError: The file can't be read as a table: it has no header row, names a
                 column twice, has a column that isn't a field, or writes a field that can't be
-                written. Fix these before anything else.
+                written. Fix these before anything else. Or a `ParentMatch` names a field that
+                doesn't link to a parent table in this app, or a parent's field that isn't unique.
+            UnknownFieldError: A `ParentMatch` names a field its table doesn't have.
         """
         check_read_limits(max_rows, max_unzipped_bytes)
         file_kind = file_format(source, format)
+        matches = [
+            self._parent_of(column, wanted)
+            for column, wanted in (columns or {}).items()
+            if isinstance(wanted, ParentMatch)
+        ]
         fields = self.fields()
 
         def parse() -> FileRows:
@@ -2161,9 +2228,58 @@ class Table:
                 date_format=date_format,
                 datetime_format=datetime_format,
                 max_rows=max_rows,
+                parent_fields={match.column: match.parent_field for match in matches},
             )
 
-        return run_blocking(parse)
+        rows = run_blocking(parse)
+        if not matches:
+            return rows
+        return link_parents(rows, [self._parent_keys(match, rows) for match in matches])
+
+    def _parent_of(self, column: str, wanted: ParentMatch) -> "_FoundParent":
+        """The parent table a file's column names records of, checked before the file is read."""
+        child = self._with_fields(lambda fields: FieldIndex(fields).resolve(wanted.field))
+        link = next(
+            (
+                item
+                for item in self.relationships()
+                if item.foreign_key_field_id == child.id and not item.cross_app
+            ),
+            None,
+        )
+        if link is None:
+            raise InvalidValueError(
+                f"{child.label!r} doesn't link to a parent table in this app, so column "
+                f"{column!r} can't be matched to one."
+            )
+        table = self._app.table(link.parent_table_id)
+        info = table.info()
+        item = table._with_fields(lambda fields: FieldIndex(fields).resolve(wanted.parent_field))
+        key_field_id = info.key_field_id or RECORD_ID_FIELD
+        if not item.unique and item.id not in (RECORD_ID_FIELD, key_field_id):
+            raise InvalidValueError(
+                f"{item.label!r} on {info.name} isn't a unique field, so a value could mean more "
+                "than one record. Make it unique first."
+            )
+        if not can_match_parents(item):
+            raise InvalidValueError(
+                f"{item.label!r} on {info.name} is a {item.type} field, which a file's rows can't "
+                "be matched by. Use a text or number field."
+            )
+        return _FoundParent(column, child, table, info.name, item, key_field_id)
+
+    def _parent_keys(self, match: "_FoundParent", rows: FileRows) -> ParentKeys:
+        """The key of every parent the rows name, read a batch at a time."""
+        label = match.child.label
+        wanted = list(dict.fromkeys(row[label] for row in rows if row.get(label) is not None))
+        found: list[tuple[Any, Any]] = []
+        limit = self._transport.record_limit((match.table.info()).id)
+        select = sorted({match.parent_field.id, match.key_field_id})
+        for batch in id_batches(wanted, limit):
+            where = F(match.parent_field.id).is_in(batch)
+            for record in match.table.query(where=where, select=select):
+                found.append((record[match.parent_field.id], record[match.key_field_id]))
+        return ParentKeys(match.column, label, match.table_name, match.parent_field.label, found)
 
     def triggers(self) -> list[AppTrigger]:
         """List the webhooks, Quickbase actions, notifications, subscriptions, reminders, and

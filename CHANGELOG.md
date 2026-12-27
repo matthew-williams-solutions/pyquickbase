@@ -7,7 +7,8 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 This release changes an app's name, description, and variables, and lets the record operations write files
-that aren't text.
+that aren't text. It also links a file's rows to their parents by an ID from another system, and lists what
+each role may do with each field.
 
 ### Added
 
@@ -18,6 +19,13 @@ that aren't text.
   it works only for the same file.
 - `WriteRequest.action` can be `update_app`, for a change to an app's own details. A policy refuses it, as
   it did before, when it was `other`.
+- `rows_from_file()` links rows to their parents by an ID other than the parent's key, such as the one
+  a record had in another system. Give a column `ParentMatch(field, parent_field)` in `columns`, and
+  each value is swapped for the key of the parent that holds it. A value that finds no parent, or more
+  than one, is an error in `failed_rows`, so nothing is written with a missing link.
+- `Table.field_access()` lists what each of the app's roles may do with each field, as a `FieldAccess`.
+  Quickbase has no API for a role's access to tables or records. A client with a policy needs one that
+  allows a schema change on the table.
 
 ### Fixed
 

@@ -18,6 +18,7 @@ from pyquickbase import (
     InvalidQueryError,
     NotFoundError,
     Period,
+    PermissionDeniedError,
     Policy,
     PolicyRefusedError,
     Record,
@@ -985,3 +986,24 @@ async def test_an_address_is_written_by_its_parts(qb: AsyncQuickbase, scratch: A
         {"records": [{"Title": "b", "Billing": {"city": "Opville", "region": "Maine"}}]}
     )
     assert len(ran.created_ids) == 1
+
+
+async def test_each_roles_access_to_fields_is_listed(qb: AsyncQuickbase, scratch: Any) -> None:
+    table_id = os.environ.get("QB_VIEWABLE_TABLE_ID")
+    if not table_id:
+        pytest.skip("Set QB_VIEWABLE_TABLE_ID to run this.")
+    found = await qb.app(scratch.app_id).table(table_id).field_access()
+    limited = {(item.label, item.access) for item in found if item.access != "Modify"}
+    assert limited == {("Internal Rank", "None")}
+    assert {item.role for item in found} == {
+        role.name for role in await qb.app(scratch.app_id).roles()
+    }
+
+
+async def test_a_limited_role_is_refused_the_access_list(scratch: Any) -> None:
+    token, table_id = os.environ.get("QB_RESTRICTED_TOKEN"), os.environ.get("QB_VIEWABLE_TABLE_ID")
+    if not token or not table_id:
+        pytest.skip("Set QB_RESTRICTED_TOKEN and QB_VIEWABLE_TABLE_ID to run this.")
+    async with AsyncQuickbase(realm=scratch.realm, token=token) as limited:
+        with pytest.raises(PermissionDeniedError, match="edit the app's structure"):
+            await limited.app(scratch.app_id).table(table_id).field_access()
