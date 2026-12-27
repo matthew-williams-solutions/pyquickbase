@@ -19,6 +19,7 @@ from pyquickbase import (
     InvalidValueError,
     PolicyRefusedError,
     Quickbase,
+    QuickbaseError,
     SchemaChangeError,
     SchemaMismatchError,
     SetKeyField,
@@ -1333,3 +1334,250 @@ def test_a_setting_that_doesnt_fit_the_field_blocks_the_plan(change: Any, match:
         plan = qb.app(APP).preview_schema_changes([change])
     assert any(match in item for item in plan.blockers), plan.blockers
     assert not fake.writes()
+
+
+# How many requests a plan's lookups and summaries take
+
+
+def lookup(parent_field: str, label: str | None = None) -> CreateLookupField:
+    return CreateLookupField(
+        child_table="Tasks", foreign_key="Project", parent_field=parent_field, label=label
+    )
+
+
+def summary(label: str, where: str | None = None) -> CreateSummaryField:
+    return CreateSummaryField(
+        child_table="Tasks",
+        foreign_key="Project",
+        label=label,
+        function="sum",
+        child_field="Hours",
+        where=where,
+    )
+
+
+def project_fields(fake: FakeApp, count: int) -> None:
+    fake.fields[PROJECTS] += [
+        {"id": 20 + n, "label": f"P{n}", "fieldType": "text"} for n in range(count)
+    ]
+
+
+def lookups_of(fake: FakeApp) -> dict[str, int]:
+    """Each lookup on Tasks, by label, and the parent's field it shows."""
+    return {
+        item["label"]: item["properties"]["lookupTargetFieldId"]
+        for item in fake.fields[TASKS]
+        if item.get("mode") == "lookup"
+    }
+
+
+def applied(fake: FakeApp, changes: Any, **options: Any) -> list[tuple[str, str]]:
+    """Plan and apply the changes, and return the requests applying them sent."""
+    with client(fake, **options) as qb:
+        app = qb.app(APP)
+        plan = app.preview_schema_changes(changes)
+        assert not plan.blockers, plan.blockers
+        fake.sent.clear()
+        result = app.apply_schema_changes(plan)
+    assert len(result.applied) == len(plan.changes)
+    return [(method, path) for method, path, _ in fake.sent]
+
+
+@pytest.mark.parametrize("limited", [False, True])
+def test_lookups_and_summaries_dont_read_the_app_again(limited: bool) -> None:
+    fake = FakeApp()
+    project_fields(fake, 19)
+    changes = [lookup(f"P{n}", f"Look {n}") for n in range(19)]
+    changes += [summary("Total"), summary("Long", "{6.GT.8}")]  # type: ignore[list-item]
+    options = {"policy": fake.bind(allow.read(tables.all()), ANY_SCHEMA)} if limited else {}
+    sent = applied(fake, changes, **options)
+    # Planning again reads the tables, and each table's fields and relationships.
+    assert [method for method, _ in sent[:5]] == ["GET"] * 5
+    # Then a request makes each field, and another gives a lookup its label.
+    assert "GET" not in [method for method, _ in sent[5:]]
+    assert len(sent) == 5 + 19 * 2 + 2
+    found = lookups_of(fake)
+    assert {label: found[label] for label in found if label.startswith("Look")} == {
+        f"Look {n}": 20 + n for n in range(19)
+    }
+    made = {item["label"]: item for item in fake.fields[PROJECTS]}
+    assert made["Long"]["properties"]["summaryQuery"] == "{6.GT.8}"
+
+
+def test_lookups_apply_with_no_metadata_cache() -> None:
+    fake = FakeApp()
+    project_fields(fake, 3)
+    applied(fake, [lookup(f"P{n}", f"L{n}") for n in range(3)], metadata_cache_seconds=0)
+    assert {"L0": 20, "L1": 21, "L2": 22}.items() <= lookups_of(fake).items()
+
+
+def test_a_lookup_someone_else_adds_meanwhile_isnt_taken_for_the_new_one() -> None:
+    class Busy(FakeApp):
+        def _add_to_relationship(self, child: str, relationship_id: int, body: Any) -> Any:
+            if body.get("lookupFieldIds") == [20]:
+                super()._add_to_relationship(child, relationship_id, {"lookupFieldIds": [22]})
+            return super()._add_to_relationship(child, relationship_id, body)
+
+    fake = Busy()
+    project_fields(fake, 3)
+    applied(fake, [lookup("P0", "Mine"), lookup("P1", "Next")])
+    found = lookups_of(fake)
+    assert (found["Mine"], found["Next"], found["Project - P2"]) == (20, 21, 22)
+
+
+def test_a_lookup_among_ones_a_policy_hides_is_reported_as_made() -> None:
+    """The response lists a lookup the client can't see, so which one is new isn't clear."""
+    fake = FakeApp()
+    project_fields(fake, 3)
+    policy = fake.bind(allow.read(tables.all()), ANY_SCHEMA, new_fields="hidden")
+    fake._add_to_relationship(TASKS, 9, {"lookupFieldIds": [22]})
+    with client(fake, policy=policy) as qb:
+        app = qb.app(APP)
+        plan = app.preview_schema_changes([lookup("P0")])
+        assert not plan.blockers, plan.blockers
+        with pytest.raises(SchemaChangeError, match="policy hides new fields") as caught:
+            app.apply_schema_changes(plan)
+    assert tool_error(caught.value)["error"]["data_changed"] != "no"
+    assert lookups_of(fake)["Project - P0"] == 20
+
+
+def test_a_summary_someone_else_made_meanwhile_isnt_made_twice() -> None:
+    class Busy(FakeApp):
+        def _create_field(self, table: str, body: Any) -> Any:
+            self._add_to_relationship(
+                TASKS,
+                9,
+                {"summaryFields": [{"label": "Total", "accumulationType": "SUM", "summaryFid": 6}]},
+            )
+            return super()._create_field(table, body)
+
+    fake = Busy()
+    applied(fake, [CreateField(table="Tasks", label="Due", type="date"), summary("Total")])
+    assert [item["label"] for item in fake.fields[PROJECTS]].count("Total") == 1
+    assert "Total2" not in [item["label"] for item in fake.fields[PROJECTS]]
+
+
+def test_a_plan_looks_up_a_lookup_it_made_and_renames_one_it_found() -> None:
+    fake = FakeApp()
+    fake.tables["bqnotes"] = {"id": "bqnotes", "name": "Notes", "description": "", "keyFieldId": 3}
+    fake.fields["bqnotes"] = fake.built_in()
+    project_fields(fake, 2)
+    changes = [
+        lookup("Name", "Project Name"),  # Tasks has this one, as "Project - Name".
+        lookup("P0", "Stage"),
+        lookup("P1"),
+        CreateRelationship(child_table="Notes", parent_table="Tasks", foreign_key="Task"),
+        CreateLookupField(child_table="Notes", foreign_key="Task", parent_field="Stage"),
+        CreateLookupField(child_table="Notes", foreign_key="Task", parent_field="Project Name"),
+    ]
+    applied(fake, changes)
+    assert lookups_of(fake) == {"Project Name": 6, "Stage": 20, "Project - P1": 21}
+    ids = {item["label"]: item["id"] for item in fake.fields[TASKS]}
+    shown = [item["properties"]["lookupTargetFieldId"] for item in fake.fields["bqnotes"]
+             if item.get("mode") == "lookup"]  # fmt: skip
+    assert shown == [ids["Stage"], ids["Project Name"]]
+
+
+def test_a_plan_looks_up_a_lookup_it_made_on_a_relationship_already_there() -> None:
+    fake = FakeApp()
+    project_fields(fake, 1)
+    fake.tables["bqnotes"] = {"id": "bqnotes", "name": "Notes", "description": "", "keyFieldId": 3}
+    fake.fields["bqnotes"] = [
+        *fake.built_in(),
+        {"id": 30, "label": "Task", "fieldType": "numeric", "properties": {"foreignKey": True}},
+    ]
+    fake.relationships.append(
+        {"id": 30, "parentTableId": TASKS, "childTableId": "bqnotes",
+         "foreignKeyField": {"id": 30, "label": "Task"}}
+    )  # fmt: skip
+    first = CreateLookupField(child_table="Notes", foreign_key="Task", parent_field="Code")
+    second = CreateLookupField(child_table="Notes", foreign_key="Task", parent_field="Stage")
+    applied(fake, [first, lookup("P0", "Stage"), second])
+    stage = next(item["id"] for item in fake.fields[TASKS] if item["label"] == "Stage")
+    shown = [item["properties"]["lookupTargetFieldId"] for item in fake.fields["bqnotes"]
+             if item.get("mode") == "lookup"]  # fmt: skip
+    assert shown == [8, stage]
+
+
+def test_a_plan_renames_a_lookup_it_made_when_asked_twice() -> None:
+    fake = FakeApp()
+    project_fields(fake, 1)
+    with client(fake) as qb:
+        app = qb.app(APP)
+        plan = app.preview_schema_changes([lookup("P0", "First"), lookup("P0", "Second")])
+        assert not plan.blockers, plan.blockers
+        app.apply_schema_changes(plan)
+    assert lookups_of(fake) == {"Project - Name": 6, "Second": 20}
+
+
+@pytest.mark.parametrize("change", [lookup("P0"), summary("Total")])
+def test_a_new_field_quickbase_never_lists_is_an_error(change: Any) -> None:
+    class Silent(FakeApp):
+        def _add_to_relationship(self, child: str, relationship_id: int, body: Any) -> Any:
+            return httpx.Response(200, json=[])
+
+    fake = Silent()
+    project_fields(fake, 1)
+    with client(fake) as qb:
+        app = qb.app(APP)
+        plan = app.preview_schema_changes([change])
+        with pytest.raises(SchemaChangeError, match="can't be found"):
+            app.apply_schema_changes(plan)
+
+
+def test_a_summary_that_isnt_clearly_the_new_one_is_looked_for() -> None:
+    """Someone else's summary, made meanwhile, leaves it unclear which one is new."""
+
+    class Busy(FakeApp):
+        def _add_to_relationship(self, child: str, relationship_id: int, body: Any) -> Any:
+            other = {"summaryFields": [{"label": "Other", "accumulationType": "COUNT"}]}
+            super()._add_to_relationship(child, relationship_id, other)
+            return super()._add_to_relationship(child, relationship_id, body)
+
+    fake = Busy()
+    sent = applied(fake, [summary("Total")])
+    assert [method for method, _ in sent[5:]] == ["POST", "GET"]
+
+
+def test_a_summary_label_taken_since_the_plan_stops_it() -> None:
+    class Taken(FakeApp):
+        def _add_to_relationship(self, child: str, relationship_id: int, body: Any) -> Any:
+            self.fields[PROJECTS].append({"id": 90, "label": "Total", "fieldType": "text"})
+            return super()._add_to_relationship(child, relationship_id, body)
+
+    with client(Taken()) as qb:
+        app = qb.app(APP)
+        plan = app.preview_schema_changes([summary("Total")])
+        with pytest.raises(SchemaChangeError, match="isn't this summary"):
+            app.apply_schema_changes(plan)
+
+
+def test_a_relationship_takes_more_lookups_than_one_request_may_add() -> None:
+    fake = FakeApp()
+    project_fields(fake, 20)
+    with client(fake) as qb:
+        app = qb.app(APP)
+        link = app.table("Tasks").create_relationship(
+            app.table("Projects"),
+            foreign_key="Backup",
+            lookup_fields=[*(f"P{n}" for n in range(20)), "P0"],
+        )
+    sent = [body["lookupFieldIds"] for method, _, body in fake.sent if method == "POST"]
+    assert [len(item) for item in sent] == [9, 9, 2]
+    assert len(link.lookup_field_ids) == 20
+    assert sorted(lookups_of(fake).values()) == [6, *range(20, 40)]
+
+
+def test_a_relationship_says_when_some_of_its_lookups_failed() -> None:
+    fake = FakeApp()
+    project_fields(fake, 10)
+    fake.fail = f"POST /tables/{TASKS}/relationship/"
+    with client(fake) as qb:
+        app = qb.app(APP)
+        with pytest.raises(QuickbaseError, match="created with 9 of its 10 lookups") as caught:
+            app.table("Tasks").create_relationship(
+                app.table("Projects"),
+                foreign_key="Backup",
+                lookup_fields=[f"P{n}" for n in range(10)],
+            )
+    assert tool_error(caught.value)["error"]["data_changed"] != "no"

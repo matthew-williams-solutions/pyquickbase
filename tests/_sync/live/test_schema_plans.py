@@ -9,6 +9,7 @@ metadata.
 import secrets
 from typing import Any
 
+import httpx
 import pytest
 
 from pyquickbase import (
@@ -188,3 +189,46 @@ def test_field_settings_read_back_through_a_policy(qb: Quickbase, scratch: Any) 
     assert found["Start"].default_today is True
     assert found["Owner"].default_current_user is True
     assert (found["Title"].max_length, found["Title"].default) == (40, "Untitled")
+
+
+def test_lookups_and_summaries_take_few_requests(scratch: Any) -> None:
+    parent = scratch.table(*[(f"P{n}", "text") for n in range(11)])
+    child = scratch.table(("Hours", "numeric"))
+    sent: list[str] = []
+
+    def count(request: httpx.Request) -> None:
+        sent.append(request.method)
+
+    http = httpx.Client(timeout=60, event_hooks={"request": [count]})
+    with (
+        http,
+        Quickbase(realm=scratch.realm, token=scratch.token, http_client=http) as qb,
+    ):
+        app = qb.app(scratch.app_id)
+        tasks, projects = app.table(child.info().id), app.table(parent.info().id)
+        # More than Quickbase adds in one request.
+        link = tasks.create_relationship(
+            projects, foreign_key="Project", lookup_fields=[f"P{n}" for n in range(10)]
+        )
+        assert len(link.lookup_field_ids) == 10
+        tasks.create_relationship(projects, foreign_key="Backup")
+        names = {"child_table": child.info().name, "foreign_key": "Backup"}
+        plan = app.preview_schema_changes(
+            [
+                *(CreateLookupField(**names, parent_field=f"P{n}", label=f"L{n}")
+                  for n in range(4)),
+                CreateLookupField(**names, parent_field="P10"),
+                CreateSummaryField(**names, label="Total", function="sum", child_field="Hours"),
+                CreateSummaryField(**names, label="Tasks", function="count"),
+            ]
+        )  # fmt: skip
+        assert not plan.blockers, plan.blockers
+        sent.clear()
+        app.apply_schema_changes(plan)
+        # Planning again reads, then each field is one request, and each label another.
+        assert sent == ["GET"] * 5 + ["POST"] * (4 * 2 + 1 + 2)
+        targets = {item.label: item.lookup_target_field_id for item in tasks.fields()}
+        ids = projects.resolve_field_ids([*(f"P{n}" for n in range(4)), "P10"])
+        assert [targets[name] for name in ("L0", "L1", "L2", "L3", "Backup - P10")] == ids
+        again = app.preview_schema_changes([item.change for item in plan.changes])
+        assert {item.status for item in again.changes} == {"already_done"}
