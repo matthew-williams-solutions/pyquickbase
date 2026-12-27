@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-12-27
+
+This release keeps a user field's current-user default when a batch of new records sets that field on
+only some rows.
+
 ### Fixed
 
 - `insert()` and `upsert()` no longer give a new record a broken user in a user field that defaults to
