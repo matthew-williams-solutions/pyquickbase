@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-27
+
 This release changes an app's name, description, and variables, and lets the record operations write files
 that aren't text. It also links a file's rows to their parents by an ID from another system, and lists what
 each role may do with each field.
