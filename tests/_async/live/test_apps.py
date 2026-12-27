@@ -119,6 +119,13 @@ async def test_apps_can_be_made_copied_and_deleted(qb: AsyncQuickbase) -> None:
     made_apps = [made]
     try:
         assert (await made.info()).name == name
+        changed = await made.update_info(
+            description="", variables={"Region": "East", "Tier": "Gold"}
+        )
+        assert changed.description == ""
+        await made.update_info(variables={"Region": "West"})
+        qb.clear_metadata_cache()
+        assert (await made.info()).variables == {"Region": "West", "Tier": "Gold"}
         things = await made.create_table("Things")
         await things.create_field("Name", "text")
         await things.insert([{"Name": "kept"}])

@@ -279,6 +279,16 @@ def require_app_name(name: str, action: str) -> str:
     return name
 
 
+def app_variables(variables: Mapping[str, str]) -> list[dict[str, str]]:
+    """An app's variables as Quickbase takes them, refusing any that aren't text."""
+    for name, value in variables.items():
+        if not isinstance(name, str) or not name.strip():  # pyright: ignore[reportUnnecessaryIsInstance]
+            raise InvalidValueError("An app variable needs a name.")
+        if not isinstance(value, str):  # pyright: ignore[reportUnnecessaryIsInstance]
+            raise InvalidValueError(f"The app variable {name!r} must be text.")
+    return [{"name": name, "value": value} for name, value in variables.items()]
+
+
 def app_from_payload(transport: AsyncTransport, cache: SchemaCache, payload: Any) -> "AsyncApp":
     """The `App` for one Quickbase just made, with its details cached."""
     info = parse(app_info_from_api, payload, "app")
@@ -322,8 +332,8 @@ class AsyncApp:
         API, which costs one more request when nothing is cached.
 
         Returns:
-            An `AppInfo`, with the app's `id`, `name`, `description`, `time_zone`, and
-            `date_format`.
+            An `AppInfo`, with the app's `id`, `name`, `description`, `time_zone`,
+            `date_format`, and `variables`.
 
         Raises:
             AuthenticationError: Quickbase doesn't recognize the app ID, or the token can't reach
@@ -340,6 +350,47 @@ class AsyncApp:
             except NoLongerAvailableError:
                 raise denied from None
             payload = parse(lambda found: app_info_dict(found, self._id), root, "app")
+        info = parse(app_info_from_api, payload, "app")
+        self._cache.set(_app_key(self._id), info)
+        return info
+
+    async def update_info(
+        self,
+        *,
+        name: str | None = None,
+        description: str | None = None,
+        variables: Mapping[str, str] | None = None,
+    ) -> AppInfo:
+        """Change the app's name, description, or variables, and return its new details. Anything
+        left as None stays as it is.
+
+        Quickbase's API can't change an app's time zone or date format, or delete a variable, so
+        those take the app's settings in Quickbase.
+
+        Args:
+            name: A new name. Quickbase allows several apps with the same name.
+            description: A new description. Empty text clears it.
+            variables: Variables to add or change, as `{name: value}`. The app's others stay as
+                they are.
+
+        Returns:
+            The app's `AppInfo`, with its new settings.
+
+        Raises:
+            InvalidValueError: There's nothing to change, `name` is empty, or a variable isn't
+                text. Nothing was sent.
+            PermissionDeniedError: The token's user can't change this app.
+            PolicyRefusedError: The client has a policy, which covers the app's tables. Nothing
+                was sent.
+        """
+        body: dict[str, Any] = {
+            **({} if name is None else {"name": require_app_name(name, "change")}),
+            **({} if description is None else {"description": description}),
+            **({} if not variables else {"variables": app_variables(variables)}),
+        }
+        if not body:
+            raise InvalidValueError("update_info() needs at least one setting to change.")
+        payload = await self._transport.request("POST", f"/apps/{self._id}", json=body)
         info = parse(app_info_from_api, payload, "app")
         self._cache.set(_app_key(self._id), info)
         return info

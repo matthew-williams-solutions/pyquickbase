@@ -13,6 +13,7 @@ from pyquickbase import (
     ConfigurationError,
     F,
     FileDownload,
+    FileUpload,
     InvalidConfirmationError,
     InvalidQueryError,
     InvalidValueError,
@@ -608,6 +609,29 @@ def test_an_update_needs_the_confirmation_of_a_preview_of_the_same_records() -> 
         with pytest.raises(InvalidConfirmationError, match="isn't one preview_update returned"):
             update.run({**CHANGE, "confirmation": "nonsense"})
     assert len(fake.requests("POST /records")) == 1
+
+
+def test_a_files_confirmation_only_works_for_the_same_contents() -> None:
+    def records(name: str, data: bytes) -> dict[str, Any]:
+        return {"records": [{"Record ID#": 1, "Attachment": FileUpload(name, data)}]}
+
+    fake = Fake()
+    with client(fake) as qb:
+        tasks = qb.app("bq1234567").table("Tasks")
+        preview = tasks.operation("preview_update")
+        update = tasks.operation("update", require_preview=True)
+        shown = tool_result(preview.run(records("site.png", b"\x89PNG\x00")))
+        assert shown["changes"][0]["fields"]["Attachment"]["after"] == "site.png"
+        confirmed = {"confirmation": shown["confirmation"]}
+        for other in (records("site.png", b"\x89PNG\x01"), records("plan.png", b"\x89PNG\x00")):
+            with pytest.raises(InvalidConfirmationError, match="doesn't match"):
+                update.run({**other, **confirmed})
+        update.run({**records("site.png", b"\x89PNG\x00"), **confirmed})
+    [sent] = fake.requests("POST /records")
+    assert sent["data"][0]["13"]["value"] == {
+        "fileName": "site.png",
+        "data": base64.b64encode(b"\x89PNG\x00").decode(),
+    }
 
 
 def test_a_confirmation_expires_and_only_works_with_its_own_client(

@@ -56,6 +56,9 @@ class AppInfo:
         description: The app's description, which may be empty.
         time_zone: The app's time zone, such as `(UTC) Coordinated Universal Time`, if reported.
         date_format: How the app writes dates, such as `MM-DD-YYYY`, if reported.
+        variables: The app's variables, as `{name: value}`, or None if they weren't reported, as
+            for a role that can't edit the app's structure. `repr` leaves them out, as apps often
+            keep keys in them.
         raw: Everything Quickbase returned, for anything not listed here.
     """
 
@@ -64,6 +67,7 @@ class AppInfo:
     description: str
     time_zone: str | None
     date_format: str | None
+    variables: Mapping[str, str] | None = field(default=None, repr=False)
     raw: Mapping[str, Any] = field(repr=False, compare=False)
 
 
@@ -95,12 +99,16 @@ def role_from_api(data: Mapping[str, Any]) -> Role:
 
 
 def app_info_from_api(data: Mapping[str, Any]) -> AppInfo:
+    variables: list[Mapping[str, Any]] | None = data.get("variables")
     return AppInfo(
         id=data["id"],
         name=data["name"],
         description=data.get("description") or "",
         time_zone=data.get("timeZone"),
         date_format=data.get("dateFormat"),
+        variables=None
+        if variables is None
+        else {item["name"]: item.get("value") or "" for item in variables},
         raw=data,
     )
 

@@ -24,6 +24,7 @@ import time
 from collections.abc import Mapping
 from typing import Any, Literal, cast
 
+from ._writes import FileUpload
 from .errors import InvalidConfirmationError
 
 CONFIRMATION_SECONDS = 900
@@ -56,6 +57,10 @@ def _canonical(value: Any) -> Any:
         return {str(key): _canonical(items[key]) for key in sorted(items, key=str)}
     if isinstance(value, list | tuple):
         return [_canonical(item) for item in value]  # pyright: ignore[reportUnknownVariableType]
+    if isinstance(value, FileUpload):
+        # Its repr holds only its size, so another file of the same size would match without this.
+        digest = hashlib.sha256(value.data).hexdigest()
+        return {"file_upload": value.file_name, "sha256": digest}
     return value
 
 

@@ -18,6 +18,7 @@ caches. See [How pyquickbase works](guides/how-it-works.md#the-metadata-cache).
 |---|---|
 | `POST /apps` | [`Quickbase.create_app()`](reference/apps.md#Quickbase-create_app) |
 | `GET /apps/{appId}` | [`App.info()`](reference/apps.md#App-info) |
+| `POST /apps/{appId}` | [`App.update_info()`](reference/apps.md#App-update_info) |
 | `DELETE /apps/{appId}` | [`App.drop()`](reference/apps.md#App-drop) |
 | `POST /apps/{appId}/copy` | [`App.copy()`](reference/apps.md#App-copy) |
 | `GET /apps/{appId}/roles` | [`App.roles()`](reference/apps.md#App-roles) |

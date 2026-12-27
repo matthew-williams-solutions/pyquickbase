@@ -697,12 +697,12 @@ class BoundPolicy:
 
     def _decide_write(self, request: WriteRequest) -> PolicyDecision:
         action, table_id, ids = request.action, request.table_id, request.field_ids
-        if action in ("create_app", "copy_app", "delete_app"):
+        if action in ("create_app", "update_app", "copy_app", "delete_app"):
             return self._decision(
                 _Verdict(
                     False,
-                    reason="A policy covers one app's tables, so it can't create, copy, or delete "
-                    "an app. Use a client without a policy",
+                    reason="A policy covers one app's tables, so it can't create, change, copy, "
+                    "or delete an app. Use a client without a policy",
                 ),
                 "update",
                 None,

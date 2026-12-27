@@ -174,7 +174,7 @@ def test_other_writes_and_unknown_tables_are_refused() -> None:
         allow.delete_file(TASKS),
     )
     assert "Only record, file, and schema" in refusal(
-        policy, describe_write("POST", f"/apps/{APP}", {})
+        policy, describe_write("PUT", f"/apps/{APP}", {})
     )
     assert "table can't be determined" in refusal(
         policy, describe_write("POST", "/records", {"data": [row(6)]})
@@ -489,13 +489,18 @@ def test_formulas_and_app_metadata_are_refused(
 
 @pytest.mark.parametrize(
     ("method", "path"),
-    [("POST", "/apps"), ("POST", f"/apps/{APP}/copy"), ("DELETE", f"/apps/{APP}")],
+    [
+        ("POST", "/apps"),
+        ("POST", f"/apps/{APP}"),
+        ("POST", f"/apps/{APP}/copy"),
+        ("DELETE", f"/apps/{APP}"),
+    ],
 )
 def test_no_policy_makes_copies_or_deletes_apps(method: str, path: str) -> None:
     request = describe_write(method, path, {"name": "x"})
     policy = bind(allow.schema(TASKS, "create_field"), allow.create_tables())
-    assert "can't create, copy, or delete an app" in refusal(policy, request)
-    assert "can't create, copy, or delete an app" in refusal(
+    assert "can't create, change, copy, or delete an app" in refusal(policy, request)
+    assert "can't create, change, copy, or delete an app" in refusal(
         Policy.read_only().bind_offline(), request
     )
 

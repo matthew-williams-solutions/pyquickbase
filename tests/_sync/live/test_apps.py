@@ -116,6 +116,11 @@ def test_apps_can_be_made_copied_and_deleted(qb: Quickbase) -> None:
     made_apps = [made]
     try:
         assert (made.info()).name == name
+        changed = made.update_info(description="", variables={"Region": "East", "Tier": "Gold"})
+        assert changed.description == ""
+        made.update_info(variables={"Region": "West"})
+        qb.clear_metadata_cache()
+        assert (made.info()).variables == {"Region": "West", "Tier": "Gold"}
         things = made.create_table("Things")
         things.create_field("Name", "text")
         things.insert([{"Name": "kept"}])

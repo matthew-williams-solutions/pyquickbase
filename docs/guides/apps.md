@@ -1,10 +1,10 @@
 ---
-description: "Creating, copying, and deleting apps, and the webhooks and automations that run in one."
+description: "Creating, changing, copying, and deleting apps, and the webhooks and automations that run in one."
 ---
 
 # Working with apps
 
-This page covers finding the apps a token can reach, seeing who has access to one, creating, copying, and
+This page covers finding the apps a token can reach, seeing who has access to one, creating, changing, copying, and
 deleting whole apps, and listing what runs in one. Every method
 here is also on the async client, where you `await` it.
 
@@ -107,6 +107,22 @@ same name, so running this twice makes two apps.
 
 `assign_token`, on by default, lets the client's token reach the new app. A token limited to some apps
 can't otherwise reach it, so leave it on unless the token can reach every app.
+
+`variables` sets the app's variables, as `{name: value}`.
+
+## Changing an app
+
+[`update_info()`](../reference/apps.md#App-update_info) changes an app's name, description, or variables. Anything you leave out stays as it is, and
+so does any variable you don't name.
+
+```python
+app = qb.app("bq1234567")
+app.update_info(description="Crews, sites, and tasks", variables={"Region": "East"})
+print(app.info().variables)
+```
+
+Quickbase's API can't delete a variable, or change an app's time zone or date format. It ignores a request
+that tries, without an error, so change those in the app's settings, which [`app.settings_url()`](../reference/links.md#App-settings_url) links to.
 
 ## Copying an app
 

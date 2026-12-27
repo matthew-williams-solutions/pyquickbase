@@ -81,6 +81,8 @@ FIELD_KEYS = (
 FIELD_PROPERTIES = (
     "choices",
     *(name for name in SETTING_PROPERTIES if name != "choices"),
+    "maxVersions",
+    "versionMode",
     "foreignKey",
     "parentFieldId",
     "compositeFields",
