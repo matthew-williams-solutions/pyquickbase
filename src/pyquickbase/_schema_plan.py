@@ -581,12 +581,15 @@ class PlannedChange:
 class SchemaPlan:
     """What a list of changes would do to an app, checked against it as it is now.
 
-    Pass it to `App.apply_schema_changes()`, which refuses it if the app has changed since.
+    Pass it to `App.apply_schema_changes()`, which plans the same changes again and refuses if
+    they'd now do something else. A plan that only adds things holds while the app gains other
+    tables and fields. One that changes or deletes anything holds only while the tables it touches
+    stay as they were.
 
     Attributes:
         app_id: The app it's for.
         changes: What each change would do, in order.
-        fingerprint: A digest of everything the plan was checked against.
+        fingerprint: A digest of what the plan would do, and what it depends on.
         confirmation: From a `preview_schema_changes` operation, what its `apply_schema_changes`
             operation needs. Empty otherwise.
     """

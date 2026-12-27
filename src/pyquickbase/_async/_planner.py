@@ -133,6 +133,10 @@ class _Field:
         }
 
 
+_Sources = Sequence[tuple[str | None, int | None]] | None
+"""The table and field IDs something reads, or None if it may read anything."""
+
+
 @dataclass
 class _Link:
     """A relationship, from the child's side. One the plan makes has no ID yet."""
@@ -199,9 +203,38 @@ class AsyncPlanner:
         for info in await self._app.tables(refresh=True):
             self._tables.append(_Table(info.name, info, self._app.table(info.id)))
         planned = [await self._plan_one(change) for change in changes]
+        adds = all(item.risk == "additive" for item in planned)
+        state = self._outcome(planned) if adds else self._state()
         return SchemaPlan(
-            app_id=self._app.id, changes=tuple(planned), fingerprint=fingerprint(self._state())
+            app_id=self._app.id, changes=tuple(planned), fingerprint=fingerprint(state)
         )
+
+    def _outcome(self, planned: Sequence[PlannedChange]) -> dict[str, Any]:
+        """What a plan that only adds would do, and the fields it uses. What else is added
+        meanwhile, even to the same table, doesn't change that. If it does, such as by taking a new
+        field's name, the plan comes out differently, or blocked."""
+        return {
+            "changes": [
+                {
+                    "status": item.status,
+                    "description": item.description,
+                    "settings": {
+                        key: [repr(value.before), repr(value.after)]
+                        for key, value in item.settings.items()
+                    },
+                    "policy_effects": list(item.policy_effects),
+                }
+                for item in planned
+            ],
+            "uses": {
+                table.info.id: [
+                    table.info.name,
+                    [item.state() for item in table.fields if item.id in table.touched],
+                ]
+                for table in self._known()
+                if table.loaded and table.info is not None
+            },
+        }
 
     def _state(self) -> dict[str, Any]:
         """What the plan depends on: the tables and fields it touched, and the names in use."""
@@ -266,6 +299,15 @@ class AsyncPlanner:
         if found.id is not None:
             table.touched.add(found.id)
         return found
+
+    def _depends(self, table: _Table, sources: _Sources) -> None:
+        """Mark the fields a new formula or summary reads as ones the plan depends on. It depends on
+        all of them when what it reads isn't known."""
+        table.touched |= {
+            item.id
+            for item in table.fields
+            if item.id is not None and (sources is None or (table.id, item.id) in sources)
+        }
 
     # Planning each kind of change
 
@@ -691,6 +733,7 @@ class AsyncPlanner:
             )
         )
         sources = () if change.formula is None else self._formula_sources(table, change.formula)
+        self._depends(table, sources)
         return self._result(
             change, "ready", f'Add {kind} "{change.label}" ({change.type}) to {table.name}.',
             settings=settings, blockers=blockers, warnings=warnings, link=await self._link(table),
@@ -1112,6 +1155,8 @@ class AsyncPlanner:
         parent.fields.append(_Field(None, change.label, "numeric", mode="summary", summary=wanted))
         what = "the number of" if target is None else f'the {function} of "{target.label}" on'
         matching = "" if clause is None else f" that match {clause}"
+        sources = self._summary_sources(child, target, clause)
+        self._depends(child, sources)
         return self._result(
             change, "ready",
             f'Add "{change.label}" to {parent.name}: {what} its {child.name} records{matching}.',
@@ -1122,7 +1167,7 @@ class AsyncPlanner:
             ),
             warnings=_lookalikes(parent, change.label, own=parent.fields[-1]),
             blockers=blockers, link=await self._link(parent),
-            effects=self._new_field_effects(parent, self._summary_sources(child, target, clause)),
+            effects=self._new_field_effects(parent, sources),
         )  # fmt: skip
 
     @staticmethod
