@@ -53,8 +53,9 @@ SCHEMA_ACTIONS: frozenset[str] = frozenset(
 )
 """The actions that change tables, fields, and relationships, rather than records."""
 
-UNSAFE_FORMULA_TYPES = frozenset({"url", "rich-text"})
-"""Formula types that make links or markup someone may click, which act as whoever clicks them."""
+RICH_FORMULA_TYPES = frozenset({"url", "rich-text"})
+"""Formula types that make links or markup someone may click, which act as whoever clicks them, so
+`formula` alone doesn't grant them."""
 
 _FILE_PATH = re.compile(r"/files/([A-Za-z0-9]+)/[0-9]+/([0-9]+)/[0-9]+")
 _TABLE_PATH = re.compile(r"/tables/([A-Za-z0-9]+)")

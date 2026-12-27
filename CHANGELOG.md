@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `allow.schema(..., "rich_formula")` lets a client with a policy make and change formulas whose
+  result is rich text or a URL, such as a progress bar or a button. No policy could allow them
+  before. It's needed as well as `formula`, so a policy you already have still refuses them. They can
+  show markup and links that act as whoever clicks them, but like any formula, they can't read a
+  field the policy hides.
+
+### Changed
+
+- A schema plan with a rich text or URL formula the policy doesn't allow now says so as a blocker, on a
+  table the plan makes too, rather than failing partway through when it's applied.
+
 ## [1.5.1] - 2026-12-27
 
 This release keeps a user field's current-user default when a batch of new records sets that field on

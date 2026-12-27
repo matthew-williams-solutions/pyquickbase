@@ -50,6 +50,7 @@ from .._schema_plan import (
     quickbase_function,
     summary_function,
 )
+from .._write_request import RICH_FORMULA_TYPES
 from .._xml import SET_KEY_FIELD
 from ..errors import (
     APIError,
@@ -175,6 +176,8 @@ class _Table:
 
 _NEW_FIELD = 1 << 31
 """A field ID no table has, which the policy treats as a field added after binding."""
+_NEW_TABLE_ID = "\x00new"
+"""A table ID no app has, for a table a plan makes."""
 
 _HIDDEN_LABEL = (
     "A field you can't see already uses this label, so Quickbase would refuse it. Choose another "
@@ -449,6 +452,19 @@ class Planner:
             return None  # Checked when applied, against what the policy gives created tables.
         return self._transport.policy
 
+    def _rich_formula_blockers(self, table: _Table, field_type: str) -> list[str]:
+        """Why the policy would refuse a formula of this type, if it would. A table this plan makes
+        is checked as `tables.created()`, so the plan doesn't fail after making the table."""
+        policy = self._transport.policy
+        if policy is None or field_type not in RICH_FORMULA_TYPES:
+            return []
+        table_id = table.id
+        if table_id is None:
+            table_id = _NEW_TABLE_ID
+            policy = policy._with_created(table_id, table.name)  # pyright: ignore[reportPrivateUsage]
+        decision = policy._rich_formula(table_id)  # pyright: ignore[reportPrivateUsage]
+        return [] if decision.allowed else [decision.message()]
+
     def _formula_blockers(self, table: _Table, formula: str, *, own: _Field | None) -> list[str]:
         """Why a formula would be refused for reading what the client can't, if it would. It may
         use fields an earlier change makes, which get the policy's `new_fields`."""
@@ -637,6 +653,8 @@ class Planner:
             )
         if change.formula is not None:
             blockers += self._formula_blockers(table, change.formula, own=None)
+            if table.id is None:  # an existing table's is checked with the request below
+                blockers += self._rich_formula_blockers(table, change.type)
             warnings.append(_FORMULA_TYPE_WARNING.format(type=change.type))
         if change.type in _CHOICE_TYPES and not change.choices:
             warnings.append("It has no choices yet, so add them before anyone fills it in.")
@@ -734,6 +752,7 @@ class Planner:
             warnings.append("Every record's value is recalculated with the new formula.")
             warnings.append(_FORMULA_TYPE_WARNING.format(type=target.type))
             blockers += self._formula_blockers(table, change.formula or "", own=target)
+            blockers += self._rich_formula_blockers(table, target.type)
         if change.required and not target.required and target.id is not None:
             empty = self._count(table, _is_empty(target.id))
             if empty is None:

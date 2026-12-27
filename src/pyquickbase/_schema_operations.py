@@ -15,7 +15,7 @@ from ._bound import BoundPolicy
 from ._field_settings import FIELD_SETTINGS, setting_schema
 from ._models import TableInfo
 from ._schema_plan import CHANGE_TYPES, FIELD_TYPES, SUMMARY_FUNCTIONS
-from ._write_request import UNSAFE_FORMULA_TYPES
+from ._write_request import RICH_FORMULA_TYPES
 from .errors import ConfigurationError
 
 AppOperationName = Literal[
@@ -48,6 +48,8 @@ class SchemaAllowed:
     create_tables: bool
     field_types: tuple[str, ...]
     formulas: bool
+    rich_formulas: bool = False
+    """Whether a formula may be rich text or a URL."""
 
 
 _ACTION_VERBS = {
@@ -76,6 +78,7 @@ def schema_allowed(
             create_tables=True,
             field_types=FIELD_TYPES,
             formulas=True,
+            rich_formulas=True,
         )
     create_tables = policy._can_create_tables(app_id)  # pyright: ignore[reportPrivateUsage]
     grants: list[tuple[frozenset[str], frozenset[str] | None]] = []
@@ -103,6 +106,7 @@ def schema_allowed(
         create_tables=create_tables,
         field_types=tuple(name for name in FIELD_TYPES if name in types),
         formulas="formula" in verbs,
+        rich_formulas="rich_formula" in verbs,
     )
 
 
@@ -174,10 +178,12 @@ def _change_schemas(allowed: SchemaAllowed) -> list[dict[str, Any]]:
     create_field.update(settings)
     update_field.update(settings)
     if allowed.formulas:
-        unsafe = " and ".join(sorted(UNSAFE_FORMULA_TYPES))
+        limits = "It can't use other tables"
+        if not allowed.rich_formulas:
+            limits += f", and its type can't be {' or '.join(sorted(RICH_FORMULA_TYPES))}"
         formula = _text(
             "Makes it a formula field, calculated from the record's own fields, written as "
-            f"[Field label]. It can't use other tables, and its type can't be {unsafe}."
+            f"[Field label]. {limits}."
         )
         create_field["formula"] = formula
         update_field["formula"] = _text("A new formula, for a formula field only.")

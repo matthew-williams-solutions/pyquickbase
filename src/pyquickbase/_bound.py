@@ -43,7 +43,7 @@ from ._read_request import (
     shows_only,
     trim_value,
 )
-from ._write_request import UNSAFE_FORMULA_TYPES, WriteRequest
+from ._write_request import RICH_FORMULA_TYPES, WriteRequest
 from .errors import (
     ConfigurationError,
     InvalidResponseError,
@@ -835,6 +835,11 @@ class BoundPolicy:
             list(request.field_ids or ()),
         )
 
+    def _rich_formula(self, table_id: str) -> PolicyDecision:
+        """Whether a rich text or URL formula may be made or changed on a table. Its field's type
+        isn't in a request to change one, so whoever sends that asks this too."""
+        return self._all([("rich_formula", table_id, None)])
+
     def _field_type(self, request: WriteRequest) -> PolicyDecision | None:
         field_type, table_id = request.field_type, request.table_id or ""
         if field_type is None:
@@ -843,16 +848,10 @@ class BoundPolicy:
                 "create_field",
                 table_id,
             )
-        if "formula" in request.derived and field_type in UNSAFE_FORMULA_TYPES:
-            return self._decision(
-                _Verdict(
-                    False,
-                    reason=f"A {field_type} formula makes something people click, which acts "
-                    "as them",
-                ),
-                "formula",
-                table_id,
-            )
+        if "formula" in request.derived and field_type in RICH_FORMULA_TYPES:
+            decision = self._rich_formula(table_id)
+            if not decision.allowed:
+                return decision
         allowed = self._creatable_types(table_id)
         if allowed is not None and field_type not in allowed:
             return self._decision(
@@ -1705,6 +1704,7 @@ _SCHEMA_TABLE_VERBS = (
     "update_field",
     "delete_field",
     "formula",
+    "rich_formula",
     "lookup",
     "summary",
     "link",

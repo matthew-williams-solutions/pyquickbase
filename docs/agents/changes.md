@@ -147,13 +147,14 @@ as `SUM` or `STD-DEV`, or words like `total` and `average`. The result lists eac
 - **Each schema offers only what the policy allows:** the actions, the tables that can change, and
   the field types they can create. A plan reports anything the policy would refuse as a blocker,
   so the person sees it before approving.
+- **Rich text and URL formulas need `rich_formula` as well as `formula`.** They can show markup and
+  links, such as a progress bar or a button, and a link acts as whoever clicks it.
 - **Each change is granted where it lands.** A lookup is granted on the child, and needs `read` on
   the parent's field. A summary is granted on the parent, and needs `read` on the child's field and
   `filter` on the fields its filter uses. A relationship needs both tables, as it adds fields to the
   parent too.
 - **Formulas, lookups, and summaries may only use fields the client can already read.** A formula
-  can't call a function that reads other records, such as `GetRecords()`. It can't make a link or rich
-  text, which act as whoever clicks them. A field's formula is only shown when everything it uses is
+  can't call a function that reads other records, such as `GetRecords()`. A field's formula is only shown when everything it uses is
   readable, and a summary's filter when every field it uses is readable on the child.
 - **A plan says what the policy would do with each change,** in its `policy_effects`: who could read
   and write a new field, the tags a new formula, lookup, or summary would get, and which rules lose
