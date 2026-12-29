@@ -143,7 +143,7 @@ policy hides. Most buttons also build their link with `URLRoot()` and `Dbid()`, 
 
 **`query_formula` can show anything in the app.** `GetRecords()` and the functions like it read any table,
 so a formula can show rows and fields the policy hides. Grant it only to a client that may read every record. A
-client that hides users' email addresses can't use it.
+client that hides users' email addresses can't use `GetFieldValues()`, whose values may be users.
 
 A changed formula may keep an app variable it already uses, such as a token in a button's link, if the client
 can see that formula, which takes `show_all_formulas=True`. No formula can start to use one, as apps often keep
