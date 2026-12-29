@@ -7,7 +7,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from pyquickbase import PolicyRefusedError
-from pyquickbase._formula import check_formula, formula_parts
+from pyquickbase._formula import check_formula, exposed_users, formula_parts
 
 
 @pytest.mark.parametrize(
@@ -134,3 +134,49 @@ def test_functions_from_quickbases_reference_are_allowed(formula: str) -> None:
 def test_functions_that_reach_beyond_the_record_or_dont_exist_are_refused(function: str) -> None:
     with pytest.raises(PolicyRefusedError, match=function):
         check_formula(f"{function}(1)", [])
+
+
+@pytest.mark.parametrize("gap", [" ", "\n", " // x\n", "/* x */", " /* ( */ // y (\n "])
+def test_a_comment_doesnt_hide_a_function(gap: str) -> None:
+    """Quickbase runs `GetRecords // x`, with its parenthesis on the next line (2026-12-29)."""
+    formula = f'Size(GetRecords{gap}("{{3.GT.0}}"))'
+    assert formula_parts(formula).functions == {"Size", "GetRecords"}
+    with pytest.raises(PolicyRefusedError, match=r"GetRecords\(\)"):
+        check_formula(formula, [])
+
+
+@pytest.mark.parametrize(
+    "formula",
+    [
+        "UserToName([Owner])",
+        'usertoname ( [Owner] , "FF")',
+        "UserListToNames([Owner])",
+        "If(IsNull([Owner]), 1, 2)",
+        "[Owner] = User()",
+        "If(User() <> [Owner], 1)",
+        "[Owner] != User ( )",
+    ],
+)
+def test_uses_of_a_user_that_cant_show_an_email_address(formula: str) -> None:
+    assert exposed_users(formula, {"Owner"}) == set()
+
+
+@pytest.mark.parametrize(
+    "formula",
+    [
+        "[Owner]",
+        "ToText([Owner])",
+        "UserToName(ToUser(ToText([Owner])))",
+        "ToText(Nz([Owner]))",
+        "var user u = [Owner]; ToText($u)",
+        '[Owner] = ToUser("a@example.com")',
+        "UserToName([Owner]) & ToText([Owner])",
+        "UserToName([Owner] & [Owner])",
+        '"UserToName(" & [Owner] & ")"',
+        '"User()=" & ToText([Owner])',
+        "NotUserToName([Owner])",
+    ],
+)
+def test_uses_of_a_user_that_may_show_an_email_address(formula: str) -> None:
+    assert exposed_users(formula, {"Owner"}) == {"Owner"}
+    assert exposed_users(formula, {"Other"}) == set()

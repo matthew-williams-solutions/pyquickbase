@@ -1105,13 +1105,13 @@ async def test_a_formula_a_client_cant_check_is_a_blocker() -> None:
             [
                 CreateField(
                     table="Tasks", label="Odd", type="numeric",
-                    formula='Size(GetRecords("{3.GT.0}"))',
+                    formula="UserToID(User())",
                 ),
                 CreateField(table="Tasks", label="Bad", type="numeric", formula="[Unclosed"),
             ]
         )  # fmt: skip
     odd, bad = plan.changes
-    assert "calls GetRecords()" in odd.blockers[0]
+    assert "calls UserToID()" in odd.blockers[0]
     assert "a field reference isn't closed" in bad.blockers[0]
 
 

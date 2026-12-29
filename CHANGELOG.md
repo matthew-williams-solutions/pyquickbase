@@ -6,7 +6,9 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-An agent with a policy can now edit many more of the formulas an app already has.
+## [1.9.0] - 2026-12-29
+
+This release lets an agent with a policy edit many more of the formulas an app already has.
 
 ### Added
 
@@ -14,8 +16,16 @@ An agent with a policy can now edit many more of the formulas an app already has
   other records, as `GetRecords()` does. No policy could allow them before. Such a formula can show
   any record in the app, so grant it only to a client that may read them all.
 
+### Security
+
+- With a policy, a comment between a function's name and its parenthesis no longer hides the function
+  from the check. Quickbase runs `GetRecords // x` with the parenthesis on the next line, so a client
+  that may make formulas could have made one that showed records or email addresses its policy hides.
+
 ### Changed
 
+- With a policy that hides email addresses, a formula may use a person in `UserToName()` or
+  `IsNull()`, or compare one with `User()`. Any use of one was refused before.
 - `address_formula` also covers `Rurl()`, which gives the address of the page a formula is shown on,
   and references to a table's ID, such as `[_DBID_TASKS]`.
 - With `Policy(show_all_formulas=True)`, changing a formula may keep an app variable it already uses,
