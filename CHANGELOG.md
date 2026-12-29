@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Security
+
+- With a policy, a formula with an invisible character outside a string is refused, and a lone
+  carriage return ends a `//` comment. Quickbase may read either differently from the check, which
+  could then miss a function. Nothing is known to have used this.
+
 ## [1.9.0] - 2026-12-29
 
 This release lets an agent with a policy edit many more of the formulas an app already has.

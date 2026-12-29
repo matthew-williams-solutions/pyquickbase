@@ -182,6 +182,7 @@ _SAFE_WITH_USERS = frozenset({"usertoname", "userlisttonames", "isnull"})
 _CURRENT_USER = ("user", "(", ")")
 _EQUAL_OR_NOT = (("=",), ("<", ">"), ("!", "="))
 _IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+_LINE_END = re.compile(r"[\r\n]")
 _TABLE_REFERENCE = re.compile(r"_DBID_\w+", re.IGNORECASE)
 _FIELD_ID_REFERENCE = re.compile(r"_FID_([1-9][0-9]*)", re.IGNORECASE)
 
@@ -210,7 +211,8 @@ def _tokens(formula: str) -> list[_Token]:
     which Quickbase allows between a function's name and its parenthesis.
 
     Raises:
-        PolicyRefusedError: A string, comment, or field reference isn't closed, so it can't be read.
+        PolicyRefusedError: A string, comment, or field reference isn't closed, or there's an
+            invisible character outside one, so it can't be read.
     """
     found: list[_Token] = []
     position, end = 0, len(formula)
@@ -220,8 +222,9 @@ def _tokens(formula: str) -> list[_Token]:
             position = _string_end(formula, position)
             found.append(_Token("string", formula[start:position]))
         elif formula.startswith("//", position):
-            newline = formula.find("\n", position)
-            position = end if newline < 0 else newline + 1
+            # A lone carriage return may end a line for Quickbase, so what follows one is checked.
+            newline = _LINE_END.search(formula, position)
+            position = newline.end() if newline else end
         elif formula.startswith("/*", position):
             close = formula.find("*/", position + 2)
             if close < 0:
@@ -238,7 +241,9 @@ def _tokens(formula: str) -> list[_Token]:
             found.append(_Token("name", match[0]))
         else:
             position += 1
-            if not char.isspace():
+            if not char.isspace():  # any kind of space may be between a name and its parenthesis
+                if not char.isprintable():
+                    raise _unreadable("it has an invisible character outside a string")
                 found.append(_Token("symbol", char))
     return found
 

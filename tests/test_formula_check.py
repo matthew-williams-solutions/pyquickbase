@@ -180,3 +180,20 @@ def test_uses_of_a_user_that_cant_show_an_email_address(formula: str) -> None:
 def test_uses_of_a_user_that_may_show_an_email_address(formula: str) -> None:
     assert exposed_users(formula, {"Owner"}) == {"Owner"}
     assert exposed_users(formula, {"Other"}) == set()
+
+
+@pytest.mark.parametrize("gap", ["\u200b", "\x00", "\ufeff", "\u00ad"])
+def test_an_invisible_character_cant_hide_a_function(gap: str) -> None:
+    with pytest.raises(PolicyRefusedError, match="invisible character"):
+        formula_parts(f'GetRecords{gap}("x")')
+    assert formula_parts(f'"a{gap}b" & [Title]').fields == {"Title"}  # inside a string it's text
+
+
+@pytest.mark.parametrize("gap", ["\u00a0", "\u2028", "\x0b", "\u3000"])
+def test_no_kind_of_space_hides_a_function(gap: str) -> None:
+    assert formula_parts(f'GetRecords{gap}("x")').functions == {"GetRecords"}
+
+
+@pytest.mark.parametrize("end", ["\r", "\n", "\r\n"])
+def test_a_comment_ends_with_its_line(end: str) -> None:
+    assert formula_parts(f"// [Status]{end}[Salary]").fields == {"Salary"}
