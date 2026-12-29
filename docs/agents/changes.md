@@ -154,8 +154,11 @@ as `SUM` or `STD-DEV`, or words like `total` and `average`. The result lists eac
   `filter` on the fields its filter uses. A relationship needs both tables, as it adds fields to the
   parent too.
 - **Formulas, lookups, and summaries may only use fields the client can already read.** A formula
-  can't call a function that reads other records, such as `GetRecords()`. A field's formula is only shown when everything it uses is
-  readable, and a summary's filter when every field it uses is readable on the child.
+  can't call a function that reads other records, such as `GetRecords()`.
+- **A field's formula is left out if it could name something hidden:** if it uses a field the client
+  can't read, or reads other records. [`Policy(show_all_formulas=True)`](../reference/policies.md#Policy) shows every
+  one, but only the text, so the client can read and write no more than before. A summary's filter is
+  shown when every field it uses is readable on the child.
 - **A plan says what the policy would do with each change,** in its `policy_effects`: who could read
   and write a new field, the tags a new formula, lookup, or summary would get, and which rules lose
   a deleted field or table. A deletion that would leave a rule matching nothing is a blocker, and so

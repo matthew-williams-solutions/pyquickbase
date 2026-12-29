@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `Policy(show_all_formulas=True)` shows a client the text of every formula field it may see,
+  including formulas that use a hidden field or read other records, which are otherwise left out.
+  The client can't read or write anything more, but a formula's text can name hidden fields.
+
 ## [1.7.0] - 2026-12-27
 
 This release lets an agent plan several schema changes side by side, then apply them one after
