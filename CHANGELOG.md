@@ -6,7 +6,9 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-An agent with a policy can now edit many more of the formulas an app already has.
+## [1.9.0] - 2026-12-29
+
+This release lets an agent with a policy edit many more of the formulas an app already has.
 
 ### Added
 
