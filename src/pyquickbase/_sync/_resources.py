@@ -3941,17 +3941,16 @@ class AppOperation:
             if missing:
                 raise InvalidValueError(f"There's no table {missing[0]!r}.")
             tables = [item for item in tables if item.name.casefold() in names]
-        found: list[TableSchema] = []
-        for info in tables:
+
+        def described(info: TableInfo) -> TableSchema:
             table = self._app.table(info.id)
-            found.append(
-                TableSchema(
-                    info=info,
-                    fields=tuple(table.fields(refresh=True)),
-                    relationships=tuple(table.relationships(refresh=True)),
-                )
+            return TableSchema(
+                info=info,
+                fields=tuple(table.fields(refresh=True)),
+                relationships=tuple(table.relationships(refresh=True)),
             )
-        return found
+
+        return [described(item) for item in tables]
 
     def __repr__(self) -> str:
         return f"{type(self).__name__}({self._name!r}, app={self._app.id!r})"

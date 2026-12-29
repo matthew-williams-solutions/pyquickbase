@@ -316,6 +316,30 @@ async def test_a_link_formula_is_changed_only_with_its_own_grant() -> None:
     assert len(fake.writes()) == 1
 
 
+BUTTON = 'URLRoot() & "db/" & Dbid() & "?a=er&rid=" & [Record ID#]'
+
+
+async def test_a_formula_with_the_apps_address_needs_its_own_grant() -> None:
+    fake = Fake()
+    grants = ["update_field", "formula", "rich_formula"]
+    for formula, words in ((BUTTON, "address_formula"), (BUTTON + " & AppID()", "address_formula")):
+        async with client(fake, policy=bind(allow.read(tables.all()), writes(*grants))) as qb:
+            with pytest.raises(PolicyRefusedError, match=words):
+                await qb.app(APP).table("Tasks").update_field("Link", formula=formula)
+    assert not fake.writes()
+    granted = bind(allow.read(tables.all()), writes(*grants, "address_formula"))
+    async with client(fake, policy=granted) as qb:
+        tasks = qb.app(APP).table("Tasks")
+        await tasks.update_field("Link", formula=BUTTON)
+        assert len(fake.writes()) == 1
+        # It allows those three functions, and nothing that reads other records.
+        reads_others = f'{BUTTON} & ToText(Size(GetRecords("{{3.GT.0}}")))'
+        with pytest.raises(PolicyRefusedError, match="GetRecords") as refused:
+            await tasks.update_field("Link", formula=reads_others)
+        assert "address_formula" not in str(refused.value)
+    assert len(fake.writes()) == 1
+
+
 async def test_a_rich_formula_still_cant_read_a_hidden_field() -> None:
     fake = Fake()
     grants = ANY_SCHEMA, writes("create_field", "formula", "rich_formula")

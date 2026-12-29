@@ -46,10 +46,12 @@ def check_formula_against(
     sources: Sequence[Source],
     *,
     emails_shown: bool,
+    addresses: bool = False,
     table: NamedItem | None = None,
 ) -> None:
     """Refuse a formula that names a field that isn't readable, or, when the client hides users'
     email addresses, a user field, which a formula can turn into one, or a function that shows one.
+    `addresses` allows the functions that give the app's address.
 
     Raises:
         PolicyRefusedError: The message says which field or function.
@@ -60,6 +62,7 @@ def check_formula_against(
         [item.label for item in shown],
         [item.id for item in shown if item.id is not None],
         emails=True,
+        addresses=addresses,
     )
     if emails_shown:
         return
@@ -107,6 +110,7 @@ def check_formula_sources(
         formula,
         sources_of(fields, policy, table_id),
         emails_shown=policy._emails_shown(table_id),  # pyright: ignore[reportPrivateUsage]
+        addresses=policy._schema_ok("address_formula", table_id),  # pyright: ignore[reportPrivateUsage]
         table=_table(policy, table_id),
     )
 

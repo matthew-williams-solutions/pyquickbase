@@ -11,6 +11,14 @@ All notable changes to this project are documented here. The format follows
 - `Policy(show_all_formulas=True)` shows a client the text of every formula field it may see,
   including formulas that use a hidden field or read other records, which are otherwise left out.
   The client can't read or write anything more, but a formula's text can name hidden fields.
+- `allow.schema(..., "address_formula")` lets a client with a policy make and change formulas that
+  call `AppID()`, `Dbid()`, or `URLRoot()`, as buttons do to link within the app. No policy could
+  allow them before. They read no records.
+
+### Changed
+
+- The async client's `describe_schema` operation reads several tables at once, so a large app is
+  described in a fraction of the time. The sync client still reads them in turn.
 
 ## [1.7.0] - 2026-12-27
 
