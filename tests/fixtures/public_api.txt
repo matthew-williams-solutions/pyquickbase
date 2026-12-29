@@ -547,7 +547,7 @@ class PlannedChange(object)
     field url: str | None
     field warnings: tuple[str, ...]
 class Policy(object)
-    def __init__(self, *, app: str | None = None, tags: Mapping[str, Sequence[str | tuple[str, str | int] | FieldSelector]] | None = None, rules: Sequence[PolicyRule | CustomRule] = (), new_fields: Literal['read', 'hidden'] | str = 'read') -> None
+    def __init__(self, *, app: str | None = None, tags: Mapping[str, Sequence[str | tuple[str, str | int] | FieldSelector]] | None = None, rules: Sequence[PolicyRule | CustomRule] = (), new_fields: Literal['read', 'hidden'] | str = 'read', show_all_formulas: bool = False) -> None
     def bind(self, app: 'App | AsyncApp') -> Any
     def bind_offline(self) -> 'BoundPolicy'
     property needs_app -> bool

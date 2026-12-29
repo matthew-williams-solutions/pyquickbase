@@ -91,13 +91,16 @@ def bind(
     *rules: RuleLike,
     tags: Mapping[str, Any] | None = None,
     new_fields: NewFields = "read",
+    show_all_formulas: bool = False,
     tables: Mapping[str, tuple[str, list[dict[str, Any]]]] | None = None,
     relationships: Sequence[dict[str, Any]] = (),
     reports: Mapping[str, list[dict[str, Any]]] | None = None,
     app_id: str = APP,
     relationships_complete: bool = True,
 ) -> BoundPolicy:
-    policy = Policy(tags=tags, rules=rules, new_fields=new_fields)
+    policy = Policy(
+        tags=tags, rules=rules, new_fields=new_fields, show_all_formulas=show_all_formulas
+    )
     return bind_snapshot(
         policy,
         snapshot(

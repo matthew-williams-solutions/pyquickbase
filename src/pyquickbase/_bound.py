@@ -229,6 +229,7 @@ class BoundPolicy:
         "_row_fields",
         "_rows",
         "_rules",
+        "_show_all_formulas",
         "_tables",
         "_tags",
         "app_id",
@@ -247,6 +248,7 @@ class BoundPolicy:
     _links: tuple[_Link, ...]
     _reports: dict[str, dict[str, tuple[str, str]]]
     _new_fields: str
+    _show_all_formulas: bool
     _created: tuple[tuple[str, str], ...]
     _open_reads: bool
     _cache: dict[tuple[str, str, int | None], _Verdict]
@@ -271,6 +273,7 @@ class BoundPolicy:
         links: Sequence[_Link],
         reports: Mapping[str, Mapping[str, tuple[str, str]]],
         new_fields: str,
+        show_all_formulas: bool = False,
         created: Sequence[tuple[str, str]] = (),
     ) -> "BoundPolicy":
         self = object.__new__(cls)
@@ -287,6 +290,7 @@ class BoundPolicy:
         self._links = tuple(links)
         self._reports = {key: dict(value) for key, value in reports.items()}
         self._new_fields = new_fields
+        self._show_all_formulas = show_all_formulas
         self._created = tuple(created)
         self._open_reads = not any(
             item.effect in ("deny", "limit") for item in self._rules
@@ -1505,7 +1509,11 @@ class BoundPolicy:
                 # A user field's default is a person, which a policy shows only as a user.
                 kept["properties"].pop("defaultValue", None)
             formula = found.get("formula")
-            if isinstance(formula, str) and formula and shows_only(formula, readable):
+            if (
+                isinstance(formula, str)
+                and formula
+                and (self._show_all_formulas or shows_only(formula, readable))
+            ):
                 kept["properties"]["formula"] = formula
             query = found.get("summaryQuery")
             if isinstance(query, str) and self._query_shown(table_id, found, query):
@@ -1610,6 +1618,8 @@ class BoundPolicy:
             },
             "new_fields": self._new_fields,
             "created": [list(item) for item in self._created],
+            # Only when it's on, so a policy without it keeps the fingerprint it always had.
+            **({"show_all_formulas": True} if self._show_all_formulas else {}),
         }
 
     @property
@@ -1690,6 +1700,7 @@ class BoundPolicy:
                 for key, value in state["reports"].items()
             },
             new_fields=state["new_fields"],
+            show_all_formulas=bool(state.get("show_all_formulas", False)),
             created=[(item[0], item[1]) for item in state["created"]],
         )
 
@@ -2160,6 +2171,7 @@ def bind_snapshot(policy: Policy, snapshot: Snapshot) -> BoundPolicy:
             for key, value in snapshot.reports.items()
         },
         new_fields=policy.new_fields,
+        show_all_formulas=policy.show_all_formulas,
     )
 
 
@@ -2236,6 +2248,7 @@ def bind_offline(policy: Policy) -> BoundPolicy:
         links=(),
         reports={},
         new_fields=policy.new_fields,
+        show_all_formulas=policy.show_all_formulas,
     )
 
 

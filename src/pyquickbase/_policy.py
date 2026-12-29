@@ -709,12 +709,16 @@ class Policy:
         new_fields: What a field added after binding gets: `read`, to be read, filtered, and
             sorted by where a rule allows it, `hidden`, or a tag's name, which also leaves it
             read-only. It's never writable until the policy is bound again.
+        show_all_formulas: Show the text of every formula field the client may see. By default, a
+            formula's text is left out if it uses a field the client can't read, or a function
+            that reads other records, as it could name what's hidden. This shows only the text:
+            no more fields, records, or values can be read, and no more formulas can be written.
 
     Raises:
         ConfigurationError: A rule or tag can't be used.
     """
 
-    __slots__ = ("app_id", "new_fields", "rules", "tags")
+    __slots__ = ("app_id", "new_fields", "rules", "show_all_formulas", "tags")
 
     def __init__(
         self,
@@ -723,6 +727,7 @@ class Policy:
         tags: Mapping[str, Sequence[TagTarget]] | None = None,
         rules: Sequence[RuleLike] = (),
         new_fields: NewFields = "read",
+        show_all_formulas: bool = False,
     ) -> None:
         if app is not None and (not isinstance(app, str) or not app.isalnum()):  # pyright: ignore[reportUnnecessaryIsInstance]
             raise ConfigurationError(
@@ -752,10 +757,13 @@ class Policy:
             raise ConfigurationError(
                 f"new_fields is {new_fields!r}, which isn't 'read', 'hidden', or a tag."
             )
+        if not isinstance(show_all_formulas, bool):  # pyright: ignore[reportUnnecessaryIsInstance]
+            raise ConfigurationError("show_all_formulas takes True or False.")
         self.app_id: str | None = app
         self.tags: Mapping[str, tuple[TagTarget, ...]] = found
         self.rules: tuple[RuleLike, ...] = tuple(rules)
         self.new_fields: str = new_fields
+        self.show_all_formulas: bool = show_all_formulas
 
     @classmethod
     def read_only(cls) -> "Policy":

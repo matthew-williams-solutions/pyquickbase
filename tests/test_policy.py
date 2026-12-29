@@ -609,6 +609,7 @@ def test_a_rule_of_your_own_must_be_passed_again_to_load() -> None:
         lambda: Policy(rules=[lambda request: True]),
         lambda: Policy(rules=allow.read(TASKS)),
         lambda: Policy(new_fields="secret"),
+        lambda: Policy(show_all_formulas="yes"),  # type: ignore[arg-type]
         lambda: Policy(tags={"pay": ["Hourly Rate"]}),
         lambda: Policy(tags={"pay": []}),
         lambda: Policy(tags={"pay": [fields.new()]}),
@@ -716,6 +717,34 @@ def test_fields_keep_visible_ones_without_formulas_or_permissions() -> None:
         "properties": {"choices": ["a"]},
     }
     assert [item["appearsByDefault"] for item in found] == [True, True, False, False, False]
+
+
+def test_every_formula_is_shown_only_when_asked_for() -> None:
+    request = describe_read("GET", "/fields", {"tableId": TASKS}, None)
+    reads_others = 'ToText(Size(GetRecords("{3.GT.0}", [_DBID_PAY])))'
+
+    def field(field_id: int, label: str, formula: str) -> dict[str, Any]:
+        properties = {"formula": formula}
+        return {"id": field_id, "label": label, "fieldType": "text", "properties": properties}
+
+    payload = [
+        field(6, "Title", "[Salary]"),
+        field(7, "Status", reads_others),
+        field(9, "Notes", "[Title]"),
+    ]
+    rules = [allow.read(TASKS, ["Title", "Status"])]
+    usual = bind(*rules)
+    found = trim(usual, request, payload)
+    assert [item.get("properties") for item in found] == [{}, {}]
+
+    shown = bind(*rules, show_all_formulas=True)
+    found = trim(shown, request, payload)
+    assert [item["id"] for item in found] == [6, 7], "a hidden field is still left out whole"
+    assert [item["properties"]["formula"] for item in found] == ["[Salary]", reads_others]
+
+    assert BoundPolicy.from_json(shown.to_json()) == shown
+    assert shown != usual
+    assert "show_all_formulas" not in usual.to_json()
 
 
 def test_field_usage_keeps_visible_fields_and_only_counts() -> None:
