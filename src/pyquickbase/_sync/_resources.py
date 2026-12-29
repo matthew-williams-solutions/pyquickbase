@@ -29,6 +29,7 @@ from .._derived import (
     check_formula_sources,
     check_lookup_parent,
     check_readable,
+    kept_references,
     limited_where,
 )
 from .._frames import DataFrame, to_pandas, to_polars
@@ -2602,7 +2603,7 @@ class Table:
                 decision = self._transport.policy._rich_formula(table_id)  # pyright: ignore[reportPrivateUsage]
                 if not decision.allowed:
                     raise PolicyRefusedError(decision)
-            self._check_formula(table_id, merged["formula"])
+            self._check_formula(table_id, merged["formula"], target.formula)
         optional = {
             "label": label,
             "required": required,
@@ -2631,11 +2632,16 @@ class Table:
         )
         self._forget_fields(table_id)
 
-    def _check_formula(self, table_id: str, formula: Any) -> None:
-        """Refuse a formula that reads what this client can't, when it has a policy."""
+    def _check_formula(self, table_id: str, formula: Any, current: str | None = None) -> None:
+        """Refuse a formula that reads what this client can't, when it has a policy. It may keep an
+        app variable that `current`, the field's formula now, uses."""
         policy = self._transport.policy
-        if policy is not None and isinstance(formula, str):
-            check_formula_sources(formula, self.fields(), policy, table_id)
+        if policy is None or not isinstance(formula, str):
+            return
+        fields = self.fields()
+        kept = kept_references(formula, current, [item.label for item in fields])
+        names = self._transport.variable_names(self._app.id) if kept else frozenset[str]()
+        check_formula_sources(formula, fields, policy, table_id, kept & names)
 
     def _check_parent_field(self, parent: "Table", field_id: int, what: str) -> None:
         """Refuse a lookup of a parent's field that this client can't read, or from a parent

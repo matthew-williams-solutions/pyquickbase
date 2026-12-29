@@ -1291,6 +1291,18 @@ def test_a_plan_says_when_the_apps_address_isnt_allowed_in_a_formula() -> None:
         assert any("address_formula" in line for line in plan.blockers) is blocked, plan.blockers
 
 
+def test_a_plan_says_when_a_formula_may_not_read_other_records() -> None:
+    fake = FakeApp()
+    formula = 'Size(GetRecords("{3.GT.0}"))'
+    change = CreateField(table="Tasks", label="All", type="numeric", formula=formula)
+    for extra, blocked in (([], True), (["query_formula"], False)):
+        rule = allow.schema(TASKS, "create_field", "formula", *extra)
+        read = allow.read(tables.all(), fields.all(), user_emails=True)
+        with client(fake, policy=fake.bind(read, rule)) as qb:
+            plan = qb.app(APP).preview_schema_changes([change])
+        assert any("query_formula" in line for line in plan.blockers) is blocked, plan.blockers
+
+
 def test_a_rich_formula_on_a_new_table_is_refused_before_anything_is_made() -> None:
     fake = FakeApp()
     changes = [

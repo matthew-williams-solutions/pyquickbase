@@ -6,6 +6,26 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+An agent with a policy can now edit many more of the formulas an app already has.
+
+### Added
+
+- `allow.schema(..., "query_formula")` lets a client with a policy make and change formulas that read
+  other records, as `GetRecords()` does. No policy could allow them before. Such a formula can show
+  any record in the app, so grant it only to a client that may read them all.
+
+### Changed
+
+- `address_formula` also covers `Rurl()`, which gives the address of the page a formula is shown on,
+  and references to a table's ID, such as `[_DBID_TASKS]`.
+- With `Policy(show_all_formulas=True)`, changing a formula may keep an app variable it already uses,
+  such as a token in a button's link. A formula still can't start to use one.
+
+### Fixed
+
+- With a policy, a formula that names part of an address, as in `[Address: City]`, is no longer
+  refused when the client can read that part.
+
 ## [1.8.0] - 2026-12-29
 
 This release lets an agent with a policy read every formula, and repair the ones behind buttons.

@@ -122,15 +122,21 @@ def client(fake: Fake, **kwargs: Any) -> Quickbase:
     return Quickbase(realm="acme", token="t", http_client=http, **kwargs)
 
 
-def bind(*rules: Any, extra: dict[int, Any] | None = None) -> Any:
+def bind(
+    *rules: Any,
+    extra: dict[int, Any] | None = None,
+    fake: "Fake | None" = None,
+    show_all_formulas: bool = False,
+) -> Any:
     """Bind against the fake's schema, with any fields only the policy should know about."""
-    fake = Fake()
+    fake = fake or Fake()
     projects = [*fake.fields[PROJECTS], *(extra or {}).values()]
     return bind_tables(
         *rules,
         tables={TASKS: ("Tasks", fake.fields[TASKS]), PROJECTS: ("Projects", projects)},
         relationships=[link(9, PROJECTS, TASKS, 9, summaries=list(extra or {}))],
         app_id=APP,
+        show_all_formulas=show_all_formulas,
     )
 
 
@@ -249,7 +255,7 @@ def test_a_formula_may_use_readable_fields() -> None:
         ("[Missing]", r"uses \[Missing\]"),
         ('GetRecords("{3.GT.0}")', r"calls GetRecords\(\)"),
         ("ToText([Owner])", "a user field"),
-        ("UserToEmail(User())", r"calls UserToEmail\(\), which shows a user's email address"),
+        ("UserToEmail(User())", r"calls UserToEmail\(\), which can show a user's email address"),
         ('IsUserEmail("a@example.com")', r"calls IsUserEmail\(\)"),
     ],
 )
@@ -271,7 +277,8 @@ def test_a_user_field_is_fine_when_emails_are_shown() -> None:
 
 def test_email_functions_are_fine_when_emails_are_shown() -> None:
     fake = Fake()
-    with client(fake, policy=bind(*reads(user_emails=True), ANY_SCHEMA)) as qb:
+    policy = bind(*reads(user_emails=True), writes("create_field", "formula"))
+    with client(fake, policy=policy) as qb:
         tasks = qb.app(APP).table("Tasks")
         tasks.create_field("Owner Email", "email", formula="UserToEmail([Owner])")
         tasks.create_field("Mine", "checkbox", formula='IsUserEmail("a@example.com")')
@@ -336,6 +343,135 @@ def test_a_formula_with_the_apps_address_needs_its_own_grant() -> None:
         with pytest.raises(PolicyRefusedError, match="GetRecords") as refused:
             tasks.update_field("Link", formula=reads_others)
         assert "address_formula" not in str(refused.value)
+    assert len(fake.writes()) == 1
+
+
+def button(fake: Fake, formula: str) -> None:
+    """Give the Link field this formula, as the app has it now."""
+    next(f for f in fake.fields[TASKS] if f["id"] == 12)["properties"]["formula"] = formula
+
+
+class WithVariables(Fake):
+    """An app with a variable, which Quickbase lists for an administrator."""
+
+    listed: Any = ({"name": "App Token", "value": "secret"},)
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        if request.url.path == f"/v1/apps/{APP}":
+            found = {} if self.listed is None else {"variables": list(self.listed)}
+            return httpx.Response(200, json={"id": APP, "name": "Work", **found})
+        return super().__call__(request)
+
+
+LINKS = ["update_field", "create_field", "formula", "rich_formula", "address_formula"]
+SEES = (allow.read(tables.all()), writes(*LINKS))
+TOKEN = 'URLRoot() & "db/" & [_DBID_PROJECTS] & "?apptoken=" & [App Token] & "&z=" & Rurl()'
+
+
+def test_a_formula_may_name_a_tables_id() -> None:
+    fake = Fake()
+    formula = 'URLRoot() & "db/" & [_DBID_PROJECTS] & "?a=er&z=" & Rurl()'
+    without = bind(allow.read(tables.all()), writes(*LINKS[:-1]))
+    with client(fake, policy=without) as qb:
+        with pytest.raises(PolicyRefusedError, match="_DBID_PROJECTS"):
+            qb.app(APP).table("Tasks").update_field("Link", formula=formula)
+    assert not fake.writes()
+    with client(fake, policy=bind(*SEES, show_all_formulas=True)) as qb:
+        qb.app(APP).table("Tasks").update_field("Link", formula=formula)
+    assert len(fake.writes()) == 1
+
+
+def test_a_formula_keeps_an_app_variable_it_uses() -> None:
+    fake = WithVariables()
+    button(fake, TOKEN)
+    with client(fake, policy=bind(*SEES, show_all_formulas=True)) as qb:
+        tasks = qb.app(APP).table("Tasks")
+        tasks.update_field("Link", formula=TOKEN.replace("[App Token]", "[app token]") + ' & "x"')
+        assert len(fake.writes()) == 1
+        # No other field can start to use it, and nor can this one another.
+        with pytest.raises(PolicyRefusedError, match="App Token"):
+            tasks.create_field("Shown", "text", formula="[App Token]")
+        with pytest.raises(PolicyRefusedError, match="App Token"):
+            tasks.update_field("Double", formula="Length([App Token])")
+        with pytest.raises(PolicyRefusedError, match="Other"):
+            tasks.update_field("Link", formula=TOKEN + " & [Other]")
+    assert len(fake.writes()) == 1
+
+
+def test_a_client_keeps_only_a_variable_it_can_see() -> None:
+    """Without show_all_formulas, a formula that uses one isn't shown."""
+    fake = WithVariables()
+    button(fake, TOKEN)
+    with client(fake, policy=bind(*SEES)) as qb:
+        with pytest.raises(PolicyRefusedError, match="App Token"):
+            qb.app(APP).table("Tasks").update_field("Link", formula=TOKEN + ' & "x"')
+    assert not fake.writes()
+
+
+@pytest.mark.parametrize("listed", [None, ()])
+def test_a_name_that_isnt_known_to_be_a_variable_is_refused(listed: Any) -> None:
+    fake = WithVariables()
+    fake.listed = listed
+    button(fake, TOKEN)
+    with client(fake, policy=bind(*SEES, show_all_formulas=True)) as qb:
+        with pytest.raises(PolicyRefusedError, match="App Token"):
+            qb.app(APP).table("Tasks").update_field("Link", formula=TOKEN + ' & "x"')
+    assert not fake.writes()
+
+
+def test_a_hidden_field_isnt_kept_even_if_a_variable_has_its_name() -> None:
+    fake = WithVariables()
+    fake.listed = ({"name": "Salary", "value": "1"},)
+    button(fake, '"https://x?" & [Salary]')
+    policy = bind(*reads(task_fields=(3, 6, 10, 12)), writes(*LINKS), show_all_formulas=True)
+    with client(fake, policy=policy) as qb:
+        with pytest.raises(PolicyRefusedError, match="Salary"):
+            qb.app(APP).table("Tasks").update_field("Link", formula='"https://y?" & [Salary]')
+    assert not fake.writes()
+
+
+def test_a_formula_that_reads_other_records_needs_its_own_grant() -> None:
+    fake = Fake()
+    formula = 'SumValues(GetRecords("{3.GT.0}"), 6)'
+    for extra, words in (((), "add 'query_formula'"), (("query_formula",), None)):
+        policy = bind(allow.read(tables.all(), user_emails=True), writes(*LINKS, *extra))
+        with client(fake, policy=policy) as qb:
+            tasks = qb.app(APP).table("Tasks")
+            if words is None:
+                tasks.update_field("Double", formula=formula)
+                continue
+            with pytest.raises(PolicyRefusedError, match=words):
+                tasks.update_field("Double", formula=formula)
+    assert len(fake.writes()) == 1
+    # Other records may hold users, whose email addresses this client hides.
+    hides = bind(allow.read(tables.all()), writes(*LINKS, "query_formula"))
+    with client(fake, policy=hides) as qb:
+        with pytest.raises(PolicyRefusedError, match="email address"):
+            qb.app(APP).table("Tasks").update_field("Double", formula=formula)
+    assert len(fake.writes()) == 1
+
+
+def test_a_refusal_names_every_grant_a_formula_needs() -> None:
+    fake = Fake()
+    formula = 'URLRoot() & ToText(Size(GetRecords("{3.GT.0}")))'
+    with client(fake, policy=bind(allow.read(tables.all()), writes(*LINKS[:-1]))) as qb:
+        with pytest.raises(PolicyRefusedError, match="'address_formula' and 'query_formula'"):
+            qb.app(APP).table("Tasks").update_field("Link", formula=formula)
+
+
+def test_a_formula_may_name_part_of_an_address() -> None:
+    fake = Fake()
+    fake.fields[TASKS] += [
+        {"id": 20, "label": "Site", "fieldType": "address"},
+        {"id": 21, "label": "City", "fieldType": "text", "properties": {"parentFieldId": 20}},
+        {"id": 22, "label": "Country", "fieldType": "text", "properties": {"parentFieldId": 20}},
+    ]
+    shown = bind(*reads(task_fields=(3, 6, 10, 20, 21)), writes(*LINKS), fake=fake)
+    with client(fake, policy=shown) as qb:
+        tasks = qb.app(APP).table("Tasks")
+        tasks.create_field("Where", "text", formula="[Site: City]")
+        with pytest.raises(PolicyRefusedError, match="Site: Country"):
+            tasks.create_field("Land", "text", formula="[Site: Country]")
     assert len(fake.writes()) == 1
 
 

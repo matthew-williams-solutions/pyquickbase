@@ -11,12 +11,13 @@ import httpx
 from .._bound import BoundPolicy
 from .._config import build_url, is_read
 from .._decision import PolicyDecision
+from .._models import app_info_from_api, parse
 from .._query import where_field_ids
 from .._read_request import ReadRequest, describe_read
 from .._response import error_from_response, error_from_transport, parse_response
 from .._retry import RetryPolicy, parse_retry_after
 from .._write_request import WriteRequest, describe_write
-from ..errors import PolicyRefusedError
+from ..errors import APIError, InvalidResponseError, PolicyRefusedError
 from ._xml_transport import XmlTransport
 
 # Failures where nothing reached Quickbase, so any request is safe to send again.
@@ -125,6 +126,19 @@ class Transport:
         if self.policy is not None:
             payload = self.policy._trim_response(read, method, path, payload)  # pyright: ignore[reportPrivateUsage]
         return payload
+
+    def variable_names(self, app_id: str) -> frozenset[str]:
+        """The names of an app's variables, in lowercase, or none if Quickbase doesn't say.
+
+        A client with a policy can't read the app's details, so this is only for checking a formula,
+        and gives no values, as apps often keep keys in them."""
+        path = f"/apps/{app_id}"
+        try:
+            payload = parse_response(self._send("GET", path, None, None, None), "GET", path)
+            names = parse(app_info_from_api, payload, "app").variables or ()
+            return frozenset(name.casefold() for name in names)
+        except (APIError, InvalidResponseError):
+            return frozenset()
 
     @property
     def policy_hash(self) -> str | None:

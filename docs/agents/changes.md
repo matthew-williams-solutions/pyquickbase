@@ -149,14 +149,19 @@ as `SUM` or `STD-DEV`, or words like `total` and `average`. The result lists eac
   so the person sees it before approving.
 - **Rich text and URL formulas need `rich_formula` as well as `formula`.** They can show markup and
   links, such as a progress bar or a button, and a link acts as whoever clicks it.
-- **Formulas that call `AppID()`, `Dbid()`, or `URLRoot()` need `address_formula` too.** Buttons use
-  them to link within the app. They read no records.
+- **Formulas that call `AppID()`, `Dbid()`, `Rurl()`, or `URLRoot()`, or name a table's ID, as in
+  `[_DBID_TASKS]`, need `address_formula` too.** Buttons use them to link within the app. They read
+  no records.
+- **Formulas that read other records need `query_formula` too.** `GetRecords()` and the functions
+  like it can show anything in the app, so grant it only to an agent that may read every record.
+- **A changed formula may keep an app variable it already uses,** if the agent can see that formula,
+  which takes `show_all_formulas=True`. None can start to use one, as apps often keep keys in them.
 - **Each change is granted where it lands.** A lookup is granted on the child, and needs `read` on
   the parent's field. A summary is granted on the parent, and needs `read` on the child's field and
   `filter` on the fields its filter uses. A relationship needs both tables, as it adds fields to the
   parent too.
 - **Formulas, lookups, and summaries may only use fields the client can already read.** A formula
-  can't call a function that reads other records, such as `GetRecords()`.
+  can't call a function that reads other records, such as `GetRecords()`, without `query_formula`.
 - **A field's formula is left out if it could name something hidden:** if it uses a field the client
   can't read, or reads other records. [`Policy(show_all_formulas=True)`](../reference/policies.md#Policy) shows every
   one, but only the text, so the client can read and write no more than before. A summary's filter is
