@@ -149,6 +149,8 @@ as `SUM` or `STD-DEV`, or words like `total` and `average`. The result lists eac
   so the person sees it before approving.
 - **Rich text and URL formulas need `rich_formula` as well as `formula`.** They can show markup and
   links, such as a progress bar or a button, and a link acts as whoever clicks it.
+- **Formulas that call `AppID()`, `Dbid()`, or `URLRoot()` need `address_formula` too.** Buttons use
+  them to link within the app. They read no records.
 - **Each change is granted where it lands.** A lookup is granted on the child, and needs `read` on
   the parent's field. A summary is granted on the parent, and needs `read` on the child's field and
   `filter` on the fields its filter uses. A relationship needs both tables, as it adds fields to the

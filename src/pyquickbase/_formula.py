@@ -156,6 +156,9 @@ SAFE_FUNCTIONS = frozenset(
 # Functions that reveal or confirm a user's email address, allowed only where the client already
 # shows them.
 EMAIL_FUNCTIONS = frozenset({"usertoemail", "userlisttoemails", "isuseremail"})
+ADDRESS_FUNCTIONS = frozenset({"appid", "dbid", "urlroot"})
+"""The functions that give the realm's address, and the app's and table's IDs, for building links.
+They read no records, and a client that makes a formula knows all three."""
 
 _IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _FIELD_ID_REFERENCE = re.compile(r"_FID_([1-9][0-9]*)", re.IGNORECASE)
@@ -225,10 +228,10 @@ def _string_end(formula: str, start: int) -> int:
     raise _unreadable("a string isn't closed")
 
 
-def refused_formula(reason: str) -> PolicyRefusedError:
+def refused_formula(reason: str, hint: str | None = None) -> PolicyRefusedError:
     """A formula that can't be allowed, because of what it reads."""
     return PolicyRefusedError(
-        PolicyDecision(allowed=False, verb="formula", layer="derived", reason=reason, hint=None)
+        PolicyDecision(allowed=False, verb="formula", layer="derived", reason=reason, hint=hint)
     )
 
 
@@ -236,10 +239,15 @@ def _unreadable(reason: str) -> PolicyRefusedError:
     return refused_formula(f"The formula can't be checked, as {reason}")
 
 
-def unsafe_functions(parts: FormulaParts, *, emails: bool = False) -> list[str]:
+def unsafe_functions(
+    parts: FormulaParts, *, emails: bool = False, addresses: bool = False
+) -> list[str]:
     """The functions a formula calls that aren't known to stay on the record's own values, each
-    once, as first written. With `emails`, the ones that show users' email addresses are safe."""
+    once, as first written. With `emails`, the ones that show users' email addresses are safe, and
+    with `addresses`, `ADDRESS_FUNCTIONS` are."""
     allowed = SAFE_FUNCTIONS | EMAIL_FUNCTIONS if emails else SAFE_FUNCTIONS
+    if addresses:
+        allowed |= ADDRESS_FUNCTIONS
     found: dict[str, str] = {}
     for name in sorted(parts.functions):
         if name.lower() not in allowed:
@@ -274,9 +282,11 @@ def check_formula(
     readable_ids: Iterable[int] = (),
     *,
     emails: bool = False,
+    addresses: bool = False,
 ) -> FormulaParts:
     """Refuse a formula unless it only reads these fields, with functions known to be safe. With
-    `emails`, the functions that show users' email addresses are safe too.
+    `emails`, the functions that show users' email addresses are safe too, and with `addresses`,
+    the ones that give the app's address.
 
     Raises:
         PolicyRefusedError: It references another field, calls a function that isn't on the list,
@@ -290,7 +300,13 @@ def check_formula(
             f"The formula uses {names}, which this client can't read, or which doesn't exist, so "
             "a field showing its result would reveal it"
         )
-    unknown = unsafe_functions(parts, emails=emails)
+    unknown = unsafe_functions(parts, emails=emails, addresses=addresses)
+    if unknown and all(name.lower() in ADDRESS_FUNCTIONS for name in unknown):
+        raise refused_formula(
+            f"The formula calls {', '.join(name + '()' for name in unknown)}, which this client "
+            "can't use in a formula",
+            hint="add 'address_formula' to allow.schema(...)",
+        )
     if unknown:
         raise refused_formula(
             f"The formula calls {', '.join(name + '()' for name in unknown)}, which this client "

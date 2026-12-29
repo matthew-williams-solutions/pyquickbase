@@ -82,7 +82,8 @@ policy = Policy(
 ```
 
 To let it make formulas too, add `"formula"`, and `"rich_formula"` for ones that show rich text or links, such as a
-progress bar.
+progress bar. Add `"address_formula"` too for buttons that link within the app, which call `URLRoot()` and
+`Dbid()`.
 
 See [Schema changes](rules.md#schema-changes) for every verb, and which table each one is granted on.
 

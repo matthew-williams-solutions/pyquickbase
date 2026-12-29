@@ -529,6 +529,7 @@ class Planner:
                 formula,
                 sources,
                 emails_shown=policy._emails_shown(table_id),  # pyright: ignore[reportPrivateUsage]
+                addresses=policy._schema_ok("address_formula", table_id),  # pyright: ignore[reportPrivateUsage]
                 table=policy._named_table(table_id),  # pyright: ignore[reportPrivateUsage]
             )
         )

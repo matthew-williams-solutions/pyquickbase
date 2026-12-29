@@ -354,11 +354,12 @@ class _Allow:
         `create_field`, `update_field`, and `delete_field` change fields, and `formula` makes or
         changes a formula, which also needs `create_field` or `update_field`. A formula whose
         result is rich text or a URL also needs `rich_formula`, as it can show markup and links
-        that act as whoever clicks them. `lookup` adds a lookup
-        to a child table, and also needs `read` on the parent's field. `summary` adds a summary to
-        a parent table, and also needs `read` on the child's field, and `filter` on every field its
-        `where` uses. `link` and `unlink` need a grant on both tables, as a relationship adds a
-        link field and an "Add" record formula to the parent, and `unlink` also needs
+        that act as whoever clicks them, and one that calls `AppID()`, `Dbid()`, or `URLRoot()`,
+        as a button does to link within the app, also needs `address_formula`. `lookup` adds a
+        lookup to a child table, and also needs `read` on the parent's field. `summary` adds a
+        summary to a parent table, and also needs `read` on the child's field, and `filter` on every
+        field its `where` uses. `link` and `unlink` need a grant on both tables, as a relationship
+        adds a link field and an "Add" record formula to the parent, and `unlink` also needs
         `delete_field` wherever its lookups and summaries are. `update_table` and `delete_table`
         change or delete the table itself, and `set_key_field` changes which field is its key.
 

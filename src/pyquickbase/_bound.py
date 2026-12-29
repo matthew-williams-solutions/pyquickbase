@@ -1726,6 +1726,7 @@ _SCHEMA_TABLE_VERBS = (
     "delete_field",
     "formula",
     "rich_formula",
+    "address_formula",
     "lookup",
     "summary",
     "link",

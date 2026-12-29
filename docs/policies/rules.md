@@ -118,6 +118,7 @@ token's role are the real boundary, so set those as well.
 | `update_field`, `delete_field` | Changing or deleting the fields in `fields=`, or every field | The table |
 | `formula` | Making or changing a formula, with `create_field` or `update_field` | The table |
 | `rich_formula` | Making or changing a formula whose result is rich text or a URL, with `formula` | The table |
+| `address_formula` | Making or changing a formula that calls `AppID()`, `Dbid()`, or `URLRoot()`, with `formula` | The table |
 | `lookup` | Adding a lookup, which also needs `read` on the parent's field | The child |
 | `summary` | Adding a summary, which also needs `read` on the child's field, and `filter` on every field its filter uses | The parent |
 | `link`, `unlink` | Making or deleting a relationship | **Both tables**, as Quickbase adds a link field and an "Add" record formula to the parent. `unlink` also needs `delete_field` wherever its lookups and summaries are |
@@ -136,7 +137,8 @@ flowchart TD
 A formula whose result is rich text or a URL can show markup and links, such as a progress bar or a
 button, and a link acts as whoever clicks it. So making or changing one needs `rich_formula` as well as
 `formula`. Grant it where you'd trust the client to build what people click. It still can't read a field the
-policy hides. No rule lets a client turn on a field's `allowHTML` property, which shows its values as markup.
+policy hides. Most buttons also build their link with `URLRoot()` and `Dbid()`, which needs
+`address_formula`. No rule lets a client turn on a field's `allowHTML` property, which shows its values as markup.
 
 **Creating a table gives the client a new policy,** with the table in its `created` list, so that
 [`tables.created()`](../reference/rules.md#tables-created) covers it. [`qb.policy`](../reference/client.md#Quickbase-policy) is always the current one, and nothing is changed in place.
