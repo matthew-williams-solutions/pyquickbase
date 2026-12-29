@@ -14,8 +14,9 @@ from ._bound import BoundPolicy, derived_refusal
 from ._decision import NamedItem, PolicyVerb
 from ._formula import (
     EMAIL_FUNCTIONS,
-    QUERY_FUNCTIONS,
+    SHOWS_VALUES,
     check_formula,
+    exposed_users,
     field_id_reference,
     formula_parts,
     table_references,
@@ -96,7 +97,8 @@ def check_formula_against(
     """Refuse a formula that names a field that isn't readable, or, when the client hides users'
     email addresses, a user field, which a formula can turn into one, or a function that shows one.
     `addresses` allows the functions that give the app's address, and references to its tables' IDs.
-    `queries` allows the ones that read other records, unless email addresses are hidden.
+    `queries` allows the ones that read other records, but while email addresses are hidden, not the
+    ones that give those records' values.
     `variables` are the names of the app's variables it may use. Neither allows a name in `hidden`,
     the labels, in lowercase, of fields the client can't see.
 
@@ -122,7 +124,7 @@ def check_formula_against(
     )
     if emails_shown:
         return
-    shows = EMAIL_FUNCTIONS | QUERY_FUNCTIONS  # other records may hold users too
+    shows = EMAIL_FUNCTIONS | SHOWS_VALUES  # other records may hold users too
     calls = sorted(
         {name.lower(): name for name in parts.functions if name.lower() in shows}.values(),
         key=str.lower,
@@ -138,16 +140,17 @@ def check_formula_against(
     users = [item for item in shown if item.type in _USER_TYPES]
     labels = {item.label.casefold() for item in users}
     ids = {item.id for item in users}
-    used = sorted(
+    named = {
         reference
         for reference in parts.fields
         if reference.casefold() in labels or field_id_reference(reference) in ids
-    )
-    if used:
+    }
+    if used := sorted(exposed_users(formula, named)):
         raise derived_refusal(
             "formula",
             f"The formula uses {', '.join(f'[{label}]' for label in used)}, a user field, and "
-            "this client hides users' email addresses, which a formula can show",
+            "this client hides users' email addresses, which a formula can show. It may only use "
+            "one in UserToName() or IsNull(), or compare one with User()",
             table=table,
             hint="allow.read(..., user_emails=True)",
         )

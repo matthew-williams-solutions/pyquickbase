@@ -446,12 +446,26 @@ async def test_a_formula_that_reads_other_records_needs_its_own_grant() -> None:
             with pytest.raises(PolicyRefusedError, match=words):
                 await tasks.update_field("Double", formula=formula)
     assert len(fake.writes()) == 1
-    # Other records may hold users, whose email addresses this client hides.
+    # Other records' values may be users, whose email addresses this client hides.
     hides = bind(allow.read(tables.all()), writes(*LINKS, "query_formula"))
     async with client(fake, policy=hides) as qb:
-        with pytest.raises(PolicyRefusedError, match="email address"):
-            await qb.app(APP).table("Tasks").update_field("Double", formula=formula)
-    assert len(fake.writes()) == 1
+        tasks = qb.app(APP).table("Tasks")
+        await tasks.update_field("Double", formula=formula)
+        values = 'ToText(GetFieldValues(GetRecords("{3.GT.0}"), 8))'
+        with pytest.raises(PolicyRefusedError, match=r"GetFieldValues\(\), which can show a user"):
+            await tasks.update_field("Double", formula=values)
+    assert len(fake.writes()) == 2
+
+
+async def test_a_formula_may_use_a_person_without_their_email_address() -> None:
+    fake = Fake()
+    async with client(fake, policy=bind(*reads(), writes("create_field", "formula"))) as qb:
+        tasks = qb.app(APP).table("Tasks")
+        await tasks.create_field("Who", "text", formula="UserToName([Owner])")
+        await tasks.create_field("Mine", "checkbox", formula="[_FID_8] = User()")
+        with pytest.raises(PolicyRefusedError, match=r"only use one in UserToName\(\)"):
+            await tasks.create_field("Both", "text", formula="ToText([Owner])")
+    assert len(fake.writes()) == 2
 
 
 async def test_a_refusal_names_every_grant_a_formula_needs() -> None:

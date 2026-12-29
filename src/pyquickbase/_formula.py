@@ -8,8 +8,10 @@ tables. A function missing from the list is refused with its name, so add it onc
 """
 
 import re
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass
+from itertools import pairwise
+from typing import Literal
 
 from ._decision import PolicyDecision
 from .errors import PolicyRefusedError
@@ -171,8 +173,14 @@ QUERY_FUNCTIONS = frozenset(
     }
 )
 """The functions that read other records, in any of the app's tables."""
+SHOWS_VALUES = frozenset({"getfieldvalues"})
+"""The query functions that give other records' values, which may be users. The rest only find
+records, or work on numbers."""
 _GRANTS = {"address_formula": ADDRESS_FUNCTIONS, "query_formula": QUERY_FUNCTIONS}
 
+_SAFE_WITH_USERS = frozenset({"usertoname", "userlisttonames", "isnull"})
+_CURRENT_USER = ("user", "(", ")")
+_EQUAL_OR_NOT = (("=",), ("<", ">"), ("!", "="))
 _IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _TABLE_REFERENCE = re.compile(r"_DBID_\w+", re.IGNORECASE)
 _FIELD_ID_REFERENCE = re.compile(r"_FID_([1-9][0-9]*)", re.IGNORECASE)
@@ -191,19 +199,26 @@ class FormulaParts:
     functions: frozenset[str]
 
 
-def formula_parts(formula: str) -> FormulaParts:
-    """Find the fields and functions a formula uses.
+@dataclass(frozen=True, slots=True)
+class _Token:
+    kind: Literal["string", "field", "name", "symbol"]
+    text: str
+
+
+def _tokens(formula: str) -> list[_Token]:
+    """A formula's strings, field references, names and symbols, without its spaces and comments,
+    which Quickbase allows between a function's name and its parenthesis.
 
     Raises:
         PolicyRefusedError: A string, comment, or field reference isn't closed, so it can't be read.
     """
-    fields: set[str] = set()
-    functions: set[str] = set()
+    found: list[_Token] = []
     position, end = 0, len(formula)
     while position < end:
-        char = formula[position]
+        start, char = position, formula[position]
         if char == '"':
             position = _string_end(formula, position)
+            found.append(_Token("string", formula[start:position]))
         elif formula.startswith("//", position):
             newline = formula.find("\n", position)
             position = end if newline < 0 else newline + 1
@@ -216,18 +231,59 @@ def formula_parts(formula: str) -> FormulaParts:
             close = formula.find("]", position + 1)
             if close < 0:
                 raise _unreadable("a field reference isn't closed")
-            fields.add(formula[position + 1 : close])
             position = close + 1
+            found.append(_Token("field", formula[start + 1 : close]))
         elif match := _IDENTIFIER.match(formula, position):
-            after = match.end()
-            while after < end and formula[after].isspace():
-                after += 1
-            if after < end and formula[after] == "(":
-                functions.add(match[0])
             position = match.end()
+            found.append(_Token("name", match[0]))
         else:
             position += 1
-    return FormulaParts(frozenset(fields), frozenset(functions))
+            if not char.isspace():
+                found.append(_Token("symbol", char))
+    return found
+
+
+def formula_parts(formula: str) -> FormulaParts:
+    """Find the fields and functions a formula uses.
+
+    Raises:
+        PolicyRefusedError: A string, comment, or field reference isn't closed, so it can't be read.
+    """
+    tokens = _tokens(formula)
+    fields = frozenset(item.text for item in tokens if item.kind == "field")
+    functions = frozenset(
+        item.text
+        for item, after in pairwise(tokens)
+        if item.kind == "name" and after == _Token("symbol", "(")
+    )
+    return FormulaParts(fields, functions)
+
+
+def exposed_users(formula: str, references: Collection[str]) -> frozenset[str]:
+    """Those of these references to user fields that a formula may turn into an email address, as
+    `ToText([Owner])` does. Showing a user's name, checking whether there is one, and comparing one
+    with the current user can't: `UserToName([Owner])`, `IsNull([Owner])` and `[Owner] = User()`."""
+    tokens = _tokens(formula)
+    text = [item.text.lower() for item in tokens]
+    exposed: set[str] = set()
+    for at, item in enumerate(tokens):
+        if item.kind != "field" or item.text not in references:
+            continue
+        before, after = text[max(0, at - 5) : at], text[at + 1 : at + 6]
+        named = (
+            len(before) > 1
+            and before[-2] in _SAFE_WITH_USERS
+            and before[-1] == "("
+            and after[:1] in ([")"], [","])
+        )
+        compared = any(
+            after[: len(sign) + 3] == [*sign, *_CURRENT_USER]
+            or before[-len(sign) - 3 :] == [*_CURRENT_USER, *sign]
+            for sign in _EQUAL_OR_NOT
+        )
+        if not named and not compared:
+            exposed.add(item.text)
+    return frozenset(exposed)
 
 
 def _string_end(formula: str, start: int) -> int:
