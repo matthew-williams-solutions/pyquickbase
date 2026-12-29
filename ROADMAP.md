@@ -23,9 +23,11 @@ Nothing here should break anyone.
 
 ## Apps, events, and DataFrames
 
-- `AppTrigger` parsing is only tested against the published example. The test apps have no webhooks,
-  actions, notifications, or automations, and the API can't make one, so confirm the shape on an app
-  that has each kind, including whether an automation ever has a `name`.
+- `AppTrigger` parsing is confirmed live for webhooks. Quickbase actions, notifications, and
+  automations are only tested against the published example, as the API can't make one, so confirm
+  the shape on an app that has each kind, including whether an automation ever has a `name`.
+- Webhooks can be made, turned on and off, and deleted through the XML API, which the SDK doesn't
+  offer. See [Webhooks](docs/api-notes.md#webhooks).
 - `field_usage()` asks again, field by field, for any field a response leaves out. A table larger
   than one response is untested, so it isn't known whether Quickbase ever leaves fields out.
 

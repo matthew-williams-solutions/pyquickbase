@@ -432,6 +432,17 @@ available to that role, and nothing about the hidden field is revealed:
 | A report that only shows the hidden field as a column | Listed, and runs without that column |
 | `GET /reports/{id}` | 403 for every report we tried with this role, even ones it can run |
 
+## Webhooks
+
+Tested on 2026-12-29 in a real app, with an administrator's token, on a table without records.
+
+| Behavior | Result |
+|---|---|
+| `API_Webhooks_Create` on a table | Makes one, turned on, and returns its `actionId` |
+| `GET /apps/{id}/events` afterward | Lists it, with `type: webhook`, `isActive`, `tableId`, and `name`, **but not its ID**, its address, or what sets it off |
+| `API_Webhooks_Deactivate`, `API_Webhooks_Activate` | Take the ID in `actionIDList`. With `actionId`, errcode 50, `ActionIdList is required` |
+| `API_GetSchema` on the table | Doesn't mention it |
+
 ## Custom data rules
 
 Rules are written in the table's Advanced settings, and the API can't create them. Tested on 2026-11-04 in a
