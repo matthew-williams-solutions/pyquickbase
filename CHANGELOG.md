@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-29
+
+This release lets an agent with a policy read every formula, and repair the ones behind buttons.
+
 ### Added
 
 - `Policy(show_all_formulas=True)` shows a client the text of every formula field it may see,
@@ -17,8 +21,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
-- The async client's `describe_schema` operation reads several tables at once, so a large app is
-  described in a fraction of the time. The sync client still reads them in turn.
+- The async client's `describe_schema` operation reads several tables at once, so a large app takes
+  less time to describe. The sync client still reads them in turn.
 
 ## [1.7.0] - 2026-12-27
 
