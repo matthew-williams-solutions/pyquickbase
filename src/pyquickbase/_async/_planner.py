@@ -17,7 +17,9 @@ from .._derived import (
     check_formula_against,
     check_lookup_parent,
     check_readable,
+    kept_references,
     limited_where,
+    part_name,
 )
 from .._field_settings import FIELD_SETTINGS, setting_misfits, setting_properties, setting_value
 from .._formula import field_id_reference, formula_parts, unsafe_functions
@@ -88,6 +90,7 @@ class _Field:
     help_text: str = ""
     properties: Mapping[str, Any] = field(default_factory=dict[str, Any])
     foreign_key: bool = False
+    address_field_id: int | None = None
     lookup: tuple[int | None, int | None] | None = None
     # The foreign key, the child's field (0 for a count), the function, and the filter.
     summary: tuple[int | None, int | None, str | None, str | None] | None = None
@@ -116,6 +119,7 @@ class _Field:
             help_text=item.help_text,
             properties=dict(cast(Mapping[str, Any], item.raw.get("properties") or {})),
             foreign_key=item.is_foreign_key,
+            address_field_id=item.address_field_id,
             lookup=lookup,
             summary=summary,
         )
@@ -506,29 +510,40 @@ class AsyncPlanner:
         decision = policy._rich_formula(table_id)  # pyright: ignore[reportPrivateUsage]
         return [] if decision.allowed else [decision.message()]
 
-    def _formula_blockers(self, table: _Table, formula: str, *, own: _Field | None) -> list[str]:
+    async def _formula_blockers(
+        self, table: _Table, formula: str, *, own: _Field | None
+    ) -> list[str]:
         """Why a formula would be refused for reading what the client can't, if it would. It may
-        use fields an earlier change makes, which get the policy's `new_fields`."""
+        use fields an earlier change makes, which get the policy's `new_fields`, and keep an app
+        variable its field's formula uses now."""
         policy = self._policy(table)
         if policy is None or table.id is None:
             return []
         table_id = table.id
+        labels = {item.id: item.label for item in table.fields if item.id is not None}
         sources = [
             Source(
                 item.label,
                 item.type,
                 item.id,
                 policy._readable(table_id, _NEW_FIELD if item.id is None else item.id),  # pyright: ignore[reportPrivateUsage]
+                part_name(item.label, labels.get(item.address_field_id or 0)),
             )
             for item in table.fields
             if item is not own
         ]
+        current = None if own is None else own.formula
+        kept = kept_references(formula, current, [name for item in sources for name in item.names])
+        names = await self._transport.variable_names(self._app.id) if kept else frozenset[str]()
         return self._sources(
             lambda: check_formula_against(
                 formula,
                 sources,
+                variables=kept & names,
+                hidden=policy._hidden_labels(table_id),  # pyright: ignore[reportPrivateUsage]
                 emails_shown=policy._emails_shown(table_id),  # pyright: ignore[reportPrivateUsage]
                 addresses=policy._schema_ok("address_formula", table_id),  # pyright: ignore[reportPrivateUsage]
+                queries=policy._schema_ok("query_formula", table_id),  # pyright: ignore[reportPrivateUsage]
                 table=policy._named_table(table_id),  # pyright: ignore[reportPrivateUsage]
             )
         )
@@ -694,7 +709,7 @@ class AsyncPlanner:
                 "can't be required. Add it, fill it in, then make it required."
             )
         if change.formula is not None:
-            blockers += self._formula_blockers(table, change.formula, own=None)
+            blockers += await self._formula_blockers(table, change.formula, own=None)
             if table.id is None:  # an existing table's is checked with the request below
                 blockers += self._rich_formula_blockers(table, change.type)
             warnings.append(_FORMULA_TYPE_WARNING.format(type=change.type))
@@ -794,7 +809,7 @@ class AsyncPlanner:
         if "formula" in settings:
             warnings.append("Every record's value is recalculated with the new formula.")
             warnings.append(_FORMULA_TYPE_WARNING.format(type=target.type))
-            blockers += self._formula_blockers(table, change.formula or "", own=target)
+            blockers += await self._formula_blockers(table, change.formula or "", own=target)
             blockers += self._rich_formula_blockers(table, target.type)
         if change.required and not target.required and target.id is not None:
             empty = await self._count(table, _is_empty(target.id))

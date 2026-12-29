@@ -1727,6 +1727,7 @@ _SCHEMA_TABLE_VERBS = (
     "formula",
     "rich_formula",
     "address_formula",
+    "query_formula",
     "lookup",
     "summary",
     "link",

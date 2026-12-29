@@ -23,8 +23,8 @@ from .errors import PolicyRefusedError
 # GetRecord(), GetRecordByUniqueField(), GetRecords(), GetFieldValues(), SumValues(), and StDev(),
 # which read other records; the EMAIL_FUNCTIONS below, allowed only where users' email addresses
 # are shown; UserToID() and UserListToIDs(); GetFieldProperty(),
-# which reads field settings; GetAccessKey(), which reads the page's address; and AppID(), Dbid(),
-# and URLRoot(), which describe the app and realm rather than the record.
+# which reads field settings; GetAccessKey(), which reads the page's address; and the
+# ADDRESS_FUNCTIONS below, which describe the app, realm and page rather than the record.
 SAFE_FUNCTIONS = frozenset(
     name.lower()
     for name in [
@@ -156,11 +156,25 @@ SAFE_FUNCTIONS = frozenset(
 # Functions that reveal or confirm a user's email address, allowed only where the client already
 # shows them.
 EMAIL_FUNCTIONS = frozenset({"usertoemail", "userlisttoemails", "isuseremail"})
-ADDRESS_FUNCTIONS = frozenset({"appid", "dbid", "urlroot"})
-"""The functions that give the realm's address, and the app's and table's IDs, for building links.
-They read no records, and a client that makes a formula knows all three."""
+ADDRESS_FUNCTIONS = frozenset({"appid", "dbid", "rurl", "urlroot"})
+"""The functions that give the realm's address, the app's and table's IDs, and the address of the
+page the formula is shown on, for building links. They read no records, and a client that makes a
+formula knows the first three."""
+QUERY_FUNCTIONS = frozenset(
+    {
+        "getfieldvalues",
+        "getrecord",
+        "getrecordbyuniquefield",
+        "getrecords",
+        "stdev",
+        "sumvalues",
+    }
+)
+"""The functions that read other records, in any of the app's tables."""
+_GRANTS = {"address_formula": ADDRESS_FUNCTIONS, "query_formula": QUERY_FUNCTIONS}
 
 _IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+_TABLE_REFERENCE = re.compile(r"_DBID_\w+", re.IGNORECASE)
 _FIELD_ID_REFERENCE = re.compile(r"_FID_([1-9][0-9]*)", re.IGNORECASE)
 
 
@@ -240,14 +254,16 @@ def _unreadable(reason: str) -> PolicyRefusedError:
 
 
 def unsafe_functions(
-    parts: FormulaParts, *, emails: bool = False, addresses: bool = False
+    parts: FormulaParts, *, emails: bool = False, addresses: bool = False, queries: bool = False
 ) -> list[str]:
     """The functions a formula calls that aren't known to stay on the record's own values, each
     once, as first written. With `emails`, the ones that show users' email addresses are safe, and
-    with `addresses`, `ADDRESS_FUNCTIONS` are."""
+    with `addresses`, `ADDRESS_FUNCTIONS` are, and with `queries`, `QUERY_FUNCTIONS` are."""
     allowed = SAFE_FUNCTIONS | EMAIL_FUNCTIONS if emails else SAFE_FUNCTIONS
     if addresses:
         allowed |= ADDRESS_FUNCTIONS
+    if queries:
+        allowed |= QUERY_FUNCTIONS
     found: dict[str, str] = {}
     for name in sorted(parts.functions):
         if name.lower() not in allowed:
@@ -259,6 +275,11 @@ def field_id_reference(reference: str) -> int | None:
     """The field ID a reference such as `_FID_7` names, or None for a label."""
     found = _FIELD_ID_REFERENCE.fullmatch(reference)
     return None if found is None else int(found[1])
+
+
+def table_references(parts: FormulaParts) -> frozenset[str]:
+    """The references that give a table's ID, such as `_DBID_TASKS`, as links use."""
+    return frozenset(item for item in parts.fields if _TABLE_REFERENCE.fullmatch(item))
 
 
 def unreadable_fields(
@@ -283,29 +304,36 @@ def check_formula(
     *,
     emails: bool = False,
     addresses: bool = False,
+    queries: bool = False,
+    others: Iterable[str] = (),
 ) -> FormulaParts:
     """Refuse a formula unless it only reads these fields, with functions known to be safe. With
     `emails`, the functions that show users' email addresses are safe too, and with `addresses`,
-    the ones that give the app's address.
+    the ones that give the app's address. With `queries`, it may read other records. `others` are
+    references that aren't fields, and are known to be safe.
 
     Raises:
         PolicyRefusedError: It references another field, calls a function that isn't on the list,
             or can't be read. The message says which.
     """
     parts = formula_parts(formula)
-    hidden = unreadable_fields(parts, readable_labels, readable_ids)
+    hidden = unreadable_fields(parts, [*readable_labels, *others], readable_ids)
     if hidden:
         names = ", ".join(f"[{label}]" for label in hidden)
         raise refused_formula(
             f"The formula uses {names}, which this client can't read, or which doesn't exist, so "
             "a field showing its result would reveal it"
         )
-    unknown = unsafe_functions(parts, emails=emails, addresses=addresses)
-    if unknown and all(name.lower() in ADDRESS_FUNCTIONS for name in unknown):
+    unknown = unsafe_functions(parts, emails=emails, addresses=addresses, queries=queries)
+    grants = [
+        verb for verb, group in _GRANTS.items() if any(name.lower() in group for name in unknown)
+    ]
+    granted = {name for verb in grants for name in _GRANTS[verb]}
+    if unknown and all(name.lower() in granted for name in unknown):
         raise refused_formula(
             f"The formula calls {', '.join(name + '()' for name in unknown)}, which this client "
             "can't use in a formula",
-            hint="add 'address_formula' to allow.schema(...)",
+            hint=f"add {' and '.join(map(repr, grants))} to allow.schema(...)",
         )
     if unknown:
         raise refused_formula(
