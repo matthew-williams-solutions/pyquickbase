@@ -427,6 +427,8 @@ class Field:
         lines: How many lines a multi-line text field's box shows on forms.
         append_only: Whether each change adds a dated entry instead of replacing the text.
         link_text: The text a URL field shows instead of its address.
+        max_versions: How many versions of a file a file field keeps.
+        keep_all_versions: Whether a file field keeps every version, whatever `max_versions` says.
         find_enabled: Whether Quickbase's search looks in the field.
         bold: Whether reports show it in bold.
         no_wrap: Whether reports keep its text on one line.
@@ -471,6 +473,8 @@ class Field:
     lines: int | None = None
     append_only: bool | None = None
     link_text: str | None = None
+    max_versions: int | None = None
+    keep_all_versions: bool | None = None
     find_enabled: bool = False
     bold: bool = False
     no_wrap: bool = False

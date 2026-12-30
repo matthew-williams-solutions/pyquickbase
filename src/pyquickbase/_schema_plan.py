@@ -144,6 +144,10 @@ class CreateField:
             Multi-line and rich text fields only.
         link_text: The text a link shows instead of its address, such as `Open map`. URL fields
             only, including formula buttons.
+        max_versions: How many versions of a file a record keeps, 1 to 1,000. Quickbase starts a
+            field at 3, and removes the oldest past that. File fields only.
+        keep_all_versions: Whether every version is kept, whatever `max_versions` says. File
+            fields only.
     """
 
     table: str
@@ -168,6 +172,8 @@ class CreateField:
     lines: int | None = None
     append_only: bool | None = None
     link_text: str | None = None
+    max_versions: int | None = None
+    keep_all_versions: bool | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -202,6 +208,10 @@ class UpdateField:
             Multi-line and rich text fields only.
         link_text: The text a link shows instead of its address, such as `Open map`. URL fields
             only, including formula buttons.
+        max_versions: How many versions of a file a record keeps, 1 to 1,000. Quickbase starts a
+            field at 3, and removes the oldest past that. File fields only.
+        keep_all_versions: Whether every version is kept, whatever `max_versions` says. File
+            fields only.
     """
 
     table: str
@@ -226,6 +236,8 @@ class UpdateField:
     lines: int | None = None
     append_only: bool | None = None
     link_text: str | None = None
+    max_versions: int | None = None
+    keep_all_versions: bool | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -497,6 +509,8 @@ def _setting_value(setting: FieldSetting, value: Any, what: str) -> Any:
     _require(value, what, allowed=(int,))
     if value < setting.minimum:
         raise InvalidValueError(f"{what} can't be below {setting.minimum}.")
+    if setting.maximum is not None and value > setting.maximum:
+        raise InvalidValueError(f"{what} can't be above {setting.maximum}.")
     return value
 
 

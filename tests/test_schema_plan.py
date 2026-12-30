@@ -176,6 +176,7 @@ def test_settings_are_read_from_json() -> None:
         ({"blank_is_zero": "yes"}, "must be bool"),
         ({"default": ["a"]}, "must be text, a number"),
         ({"lines": 0}, "can't be below 1"),
+        ({"max_versions": 1001}, "can't be above 1000"),
         ({"max_length": True}, "can't be true or false"),
         ({"link_text": 5}, "must be text"),
         ({"totals": 1}, "must be bool"),

@@ -32,6 +32,7 @@ class FieldSetting:
         kind: What its value is.
         description: What it does, for a tool's schema.
         minimum: The lowest whole number it takes, for a `count`.
+        maximum: The highest, or None for no limit.
         unset: What it reads as when Quickbase doesn't report it.
         to_api: Turns a value as a plan names it into Quickbase's.
         from_api: Turns Quickbase's value, when there is one, into a plan's.
@@ -43,6 +44,7 @@ class FieldSetting:
     kind: SettingKind
     description: str
     minimum: int = 0
+    maximum: int | None = None
     unset: Any = None
     to_api: Callable[[Any], Any] = _same
     from_api: Callable[[Any], Any] = _same
@@ -166,6 +168,26 @@ FIELD_SETTINGS: dict[str, FieldSetting] = {
         kind="text",
         description="The text the link shows instead of its address. URL fields.",
     ),
+    "max_versions": FieldSetting(
+        property="maxVersions",
+        types=frozenset({"file"}),
+        what="A limit on file versions",
+        kind="count",
+        description="How many versions of a file a record keeps, 1 to 1000. Past that, each new "
+        "file removes the oldest for good. It starts at 3. File fields.",
+        minimum=1,
+        maximum=1000,
+    ),
+    "keep_all_versions": FieldSetting(
+        property="versionMode",
+        types=frozenset({"file"}),
+        what="Keeping every version",
+        kind="flag",
+        description="Whether every version of a file is kept, whatever max_versions says. File "
+        "fields.",
+        to_api=lambda value: "keepallversions" if value else "keeplastversions",
+        from_api=lambda value: value == "keepallversions",
+    ),
 }
 """The settings `CreateField` and `UpdateField` take by name, beyond their own."""
 
@@ -177,6 +199,8 @@ def setting_value(name: str, properties: Mapping[str, Any]) -> Any:
     """A setting as a plan names it, from a field's Quickbase properties."""
     setting = FIELD_SETTINGS[name]
     value = properties.get(setting.property)
+    if value is None and name == "max_versions" and "versionMode" in properties:
+        return 1  # Quickbase leaves out a file field's limit when it's 1
     return setting.unset if value is None else setting.from_api(value)
 
 
@@ -192,6 +216,13 @@ def setting_properties(change: Any) -> dict[str, Any]:
         for name, setting in FIELD_SETTINGS.items()
         if (value := getattr(change, name)) is not None
     }
+
+
+def versions_kept(properties: Mapping[str, Any]) -> float:
+    """How many versions of a file a field with these properties keeps."""
+    if setting_value("keep_all_versions", properties):
+        return float("inf")
+    return setting_value("max_versions", properties) or float("inf")
 
 
 def setting_misfits(change: Any, field_type: str, *, formula: bool) -> list[str]:
@@ -214,7 +245,10 @@ def setting_schema(setting: FieldSetting) -> dict[str, Any]:
     if setting.kind == "flag":
         return {"type": "boolean", "description": setting.description}
     if setting.kind == "count":
-        return {"type": "integer", "minimum": setting.minimum, "description": setting.description}
+        limits = {"minimum": setting.minimum}
+        if setting.maximum is not None:
+            limits["maximum"] = setting.maximum
+        return {"type": "integer", **limits, "description": setting.description}
     if setting.kind == "text":
         return {"type": "string", "description": setting.description}
     return {"type": ["string", "number", "boolean"], "description": setting.description}

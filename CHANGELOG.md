@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `CreateField` and `UpdateField` take `max_versions` and `keep_all_versions` for a file field, and
+  `Field` reads them back. A plan that would keep fewer versions warns that older ones are removed
+  when the next file is added.
+
 ## [1.9.1] - 2026-12-29
 
 ### Security

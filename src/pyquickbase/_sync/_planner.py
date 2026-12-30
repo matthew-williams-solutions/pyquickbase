@@ -22,7 +22,13 @@ from .._derived import (
     limited_where,
     part_name,
 )
-from .._field_settings import FIELD_SETTINGS, setting_misfits, setting_properties, setting_value
+from .._field_settings import (
+    FIELD_SETTINGS,
+    setting_misfits,
+    setting_properties,
+    setting_value,
+    versions_kept,
+)
 from .._formula import field_id_reference, formula_parts, unsafe_functions
 from .._models import RECORD_ID_FIELD, Field, FieldIndex, Relationship, TableInfo
 from .._query import F, compile_where, where_field_ids
@@ -810,6 +816,13 @@ class Planner:
             warnings.append(_FORMULA_TYPE_WARNING.format(type=target.type))
             blockers += self._formula_blockers(table, change.formula or "", own=target)
             blockers += self._rich_formula_blockers(table, target.type)
+        after = {**target.properties, **setting_properties(change)}
+        if target.type == "file" and versions_kept(after) < versions_kept(target.properties):
+            most = int(versions_kept(after))
+            warnings.append(
+                f"Nothing is removed now, but the next file added to a record keeps only the "
+                f"newest {most} there and removes any older ones for good."
+            )
         if change.required and not target.required and target.id is not None:
             empty = self._count(table, _is_empty(target.id))
             if empty is None:

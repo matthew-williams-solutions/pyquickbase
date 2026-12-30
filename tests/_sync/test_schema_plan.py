@@ -1380,6 +1380,8 @@ def test_a_plan_sets_text_link_and_report_settings() -> None:
          "Lines shown only fits a field of type text-multi-line, not text"),
         (UpdateField(table="Tasks", field="Hours", link_text="Go"),
          "Link text only fits a field of type url, not numeric"),
+        (UpdateField(table="Tasks", field="Code", max_versions=2),
+         "A limit on file versions only fits a field of type file, not text"),
         (UpdateField(table="Tasks", field="Hours", currency_symbol="€"),
          "A currency symbol only fits a field of type currency, not numeric"),
     ],
@@ -1390,6 +1392,73 @@ def test_a_setting_that_doesnt_fit_the_field_blocks_the_plan(change: Any, match:
         plan = qb.app(APP).preview_schema_changes([change])
     assert any(match in item for item in plan.blockers), plan.blockers
     assert not fake.writes()
+
+
+def with_file(fake: FakeApp, **properties: Any) -> dict[str, Any]:
+    field = {"id": 40, "label": "Photo", "fieldType": "file", "properties": properties}
+    fake.fields[TASKS].append(field)
+    return field
+
+
+def test_a_plan_sets_how_many_file_versions_are_kept() -> None:
+    fake = FakeApp()
+    photo = with_file(fake, maxVersions=3, versionMode="keeplastversions")
+    changes = [
+        CreateField(table="Tasks", label="Contract", type="file", keep_all_versions=True),
+        CreateField(table="Tasks", label="Drawing", type="file", max_versions=20),
+        UpdateField(table="Tasks", field="Photo", max_versions=1000),
+    ]
+    with client(fake) as qb:
+        app = qb.app(APP)
+        plan = app.preview_schema_changes(changes)
+        assert not plan.blockers, plan.blockers
+        assert not any(item.warnings for item in plan.changes)
+        app.apply_schema_changes(plan)
+        again = app.preview_schema_changes(changes)
+    props = {item["label"]: item.get("properties", {}) for item in fake.fields[TASKS]}
+    assert props["Contract"] == {"versionMode": "keepallversions"}
+    assert props["Drawing"] == {"maxVersions": 20}
+    assert photo["properties"] == {"maxVersions": 1000, "versionMode": "keeplastversions"}
+    assert [item.status for item in again.changes] == ["already_done"] * 3
+
+
+@pytest.mark.parametrize(
+    ("now", "given", "keeps"),
+    [
+        ({"maxVersions": 5, "versionMode": "keeplastversions"}, {"max_versions": 2}, 2),
+        ({"maxVersions": 5, "versionMode": "keepallversions"}, {"keep_all_versions": False}, 5),
+        ({"versionMode": "keepallversions"}, {"keep_all_versions": False}, 1),
+        # Every version is kept whatever the limit, or more of them are.
+        ({"maxVersions": 5, "versionMode": "keepallversions"}, {"max_versions": 2}, None),
+        ({"maxVersions": 5, "versionMode": "keeplastversions"},
+         {"max_versions": 2, "keep_all_versions": True}, None),
+        ({"versionMode": "keeplastversions"}, {"max_versions": 2}, None),
+    ],
+)  # fmt: skip
+def test_a_plan_warns_when_fewer_file_versions_would_be_kept(
+    now: dict[str, Any], given: dict[str, Any], keeps: int | None
+) -> None:
+    fake = FakeApp()
+    with_file(fake, **now)
+    change = UpdateField(table="Tasks", field="Photo", **given)
+    with client(fake) as qb:
+        plan = qb.app(APP).preview_schema_changes([change])
+    assert plan.changes[0].status == "ready"
+    warnings = " ".join(plan.changes[0].warnings)
+    assert (f"keeps only the newest {keeps} there" in warnings) == (keeps is not None)
+
+
+def test_a_file_field_that_keeps_one_version_reads_as_one() -> None:
+    fake = FakeApp()
+    with_file(fake, versionMode="keeplastversions")  # Quickbase leaves the limit out
+    change = UpdateField(table="Tasks", field="Photo", max_versions=1)
+    with client(fake) as qb:
+        plan = qb.app(APP).preview_schema_changes([change])
+        found = {item.label: item for item in qb.app(APP).table(TASKS).fields()}
+    photo, hours = found["Photo"], found["Hours"]
+    assert plan.changes[0].status == "already_done"
+    assert (photo.max_versions, photo.keep_all_versions) == (1, False)
+    assert (hours.max_versions, hours.keep_all_versions) == (None, None)
 
 
 # How many requests a plan's lookups and summaries take
