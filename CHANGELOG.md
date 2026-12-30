@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.9.1] - 2026-12-29
+
 ### Security
 
 - With a policy, a formula with an invisible character outside a string is refused, and a lone
