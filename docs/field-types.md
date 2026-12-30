@@ -127,6 +127,8 @@ doesn't fit, and finds one the field already has to be no change. Each was set a
 | `lines` | `numLines` | `text-multi-line` | How many lines its box shows on forms. Quickbase refuses it on `text` |
 | `append_only` | `appendOnly` | `text-multi-line`, `rich-text` | Each change adds a dated entry instead of replacing the text |
 | `link_text` | `appearsAs` | `url`, including a formula button | The text the link shows instead of its address |
+| `max_versions` | `maxVersions` | `file` | How many versions of a file a record keeps, 1 to 1,000. A new field keeps 3, and the oldest is removed past that |
+| `keep_all_versions` | `versionMode` | `file` | Keeps every version, whatever `max_versions` says |
 
 On a client with a [policy](policies/index.md), a user field's `default` reads as empty, because it would
 name a person.

@@ -41,6 +41,8 @@ def test_each_kind_of_setting_has_a_schema() -> None:
     assert kinds["text"]["type"] == "string"
     assert kinds["default"]["type"] == ["string", "number", "boolean"]
     assert setting_schema(FIELD_SETTINGS["lines"])["minimum"] == 1
+    versions = setting_schema(FIELD_SETTINGS["max_versions"])
+    assert (versions["minimum"], versions["maximum"]) == (1, 1000)
 
 
 def test_settings_read_as_a_plan_names_them() -> None:

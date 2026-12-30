@@ -47,6 +47,9 @@ contents still adds a version, so repeating an upload can push out a version you
 | A different number | `properties={"maxVersions": 10}`, from 1 to 1,000 |
 | Every version | `properties={"versionMode": "keepallversions"}`, which ignores `maxVersions` |
 
+A [schema plan](schema.md#planning-changes-before-making-them) sets the same with `max_versions` and
+`keep_all_versions`, and warns when a change would keep fewer.
+
 Lowering `maxVersions` removes nothing until the next upload, which then trims the field to the new
 limit. Raising it doesn't bring back versions already removed.
 

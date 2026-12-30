@@ -158,6 +158,8 @@ def test_field_settings_read_back_through_a_policy(qb: Quickbase, scratch: Any) 
         CreateField(table=name, label="Site", type="url", link_text="Open site"),
         CreateField(table=name, label="Start", type="date", default_today=True),
         CreateField(table=name, label="Owner", type="user", default_current_user=True),
+        CreateField(table=name, label="Drawing", type="file", max_versions=1),
+        CreateField(table=name, label="Contract", type="file", keep_all_versions=True),
         UpdateField(table=name, field="Title", max_length=40, default="Untitled"),
     ]  # fmt: skip
     app = qb.app(scratch.app_id)
@@ -187,6 +189,9 @@ def test_field_settings_read_back_through_a_policy(qb: Quickbase, scratch: Any) 
     assert (cost.thousands_separators, cost.blank_is_zero, cost.default) == (False, False, "0")
     assert site.link_text == "Open site"
     assert found["Start"].default_today is True
+    drawing, contract = found["Drawing"], found["Contract"]
+    assert (drawing.max_versions, drawing.keep_all_versions) == (1, False)
+    assert contract.keep_all_versions is True
     assert found["Owner"].default_current_user is True
     assert (found["Title"].max_length, found["Title"].default) == (40, "Untitled")
 
