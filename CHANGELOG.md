@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-12-29
+
 ### Added
 
 - `CreateField` and `UpdateField` take `max_versions` and `keep_all_versions` for a file field, and
