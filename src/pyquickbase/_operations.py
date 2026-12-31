@@ -19,9 +19,9 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Any, Literal, cast, get_args
+from typing import Any, Generic, Literal, Protocol, TypeVar, cast, get_args
 
-from ._bound import BoundPolicy
+from ._bound import BoundPolicy, ToolField
 from ._confirm import ConfirmationKind
 from ._decision import NamedItem, PolicyDecision
 from ._models import RECORD_ID_FIELD, Field, FieldIndex, ReportInfo
@@ -70,40 +70,12 @@ _NUMERIC_TYPES = frozenset({"numeric", "currency", "percent", "rating", "duratio
 _DATE_TYPES = frozenset({"date", "timestamp"})
 _RANGE_TYPES = _NUMERIC_TYPES | _DATE_TYPES | {"timeofday", "recordid"}
 _UNGROUPABLE_TYPES = frozenset({"multitext", "multiuser", "file"})
-# The field types a tool writes from JSON: those confirmed writable, with a file sent as text, and
-# a user as an email address. Unconfirmed types are read-only.
-_JSON_WRITE_TYPES = frozenset(
-    {
-        "user",
-        "multiuser",
-        "text",
-        "text-multiple-choice",
-        "text-multi-line",
-        "rich-text",
-        "numeric",
-        "currency",
-        "rating",
-        "percent",
-        "multitext",
-        "email",
-        "url",
-        "duration",
-        "date",
-        "timestamp",
-        "timeofday",
-        "checkbox",
-        "phone",
-        "file",
-        "predecessor",
-    }
-)
 _USER_TYPES = frozenset({"user", "multiuser"})
 # Quickbase takes any text for a user, and makes a new user of an address it doesn't know, so a
 # value must look like an email address, and the operation checks that each one is a user's.
 _EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
 _USER_TEXT = "A person's email address. They must already be a Quickbase user."
 # Record ID, date created, date modified, record owner, and last modified by.
-_BUILT_IN_FIELDS = 5
 _TEXT_TYPES = frozenset(
     {
         "text",
@@ -147,7 +119,25 @@ class Allowed:
     """Each address field's parts, by the names `Field.address_parts` gives them."""
 
 
-class _Addresses:
+class _Addressable(Protocol):
+    """What an address and its parts are known by, in a `Field` and a `ToolField` alike."""
+
+    @property
+    def id(self) -> int: ...
+    @property
+    def label(self) -> str: ...
+    @property
+    def type(self) -> str: ...
+    @property
+    def mode(self) -> str | None: ...
+    @property
+    def address_parts(self) -> Mapping[str, int]: ...
+
+
+_Item = TypeVar("_Item", bound=_Addressable)
+
+
+class _Addresses(Generic[_Item]):
     """Writes an address as one field, holding its parts, where every part may be written.
 
     Quickbase refuses a write to the address itself, and takes one to each part. The parts of two
@@ -155,10 +145,10 @@ class _Addresses:
     a part whose label another field offered also has is only written through its address.
     """
 
-    def __init__(self, fields: Sequence[Field]) -> None:
+    def __init__(self, fields: Sequence[_Item]) -> None:
         by_id = {item.id: item for item in fields}
         self._fields = fields
-        self.parts: dict[int, dict[str, Field]] = {
+        self.parts: dict[int, dict[str, _Item]] = {
             item.id: {name: by_id[part] for name, part in item.address_parts.items()}
             for item in fields
             if item.type == "address"
@@ -167,7 +157,7 @@ class _Addresses:
             and all(part in by_id for part in item.address_parts.values())
         }
 
-    def __call__(self, offered: Sequence[Field]) -> tuple[Field, ...]:
+    def __call__(self, offered: Sequence[_Item]) -> tuple[_Item, ...]:
         ids = {item.id for item in offered}
         whole = {
             address
@@ -1537,13 +1527,21 @@ def writable_fields(fields: Sequence[Field], *, users: bool = True) -> list[Fiel
     """Fields a tool can write from JSON: writable, and of a type JSON can carry. Without
     `users`, user fields are left out."""
     return [
+        item for item in fields if item.tool_writable and (users or item.type not in _USER_TYPES)
+    ]
+
+
+def offered_to_tools(
+    fields: Sequence[ToolField], allowed: Collection[int], *, users: bool
+) -> tuple[ToolField, ...]:
+    """Those of a table's `ToolField`s a tool may set, where a policy allows these IDs, as
+    `allowed_for()` works them out from the fields themselves."""
+    chosen = [
         item
         for item in fields
-        if item.mode is None
-        and item.id > _BUILT_IN_FIELDS
-        and item.type in _JSON_WRITE_TYPES
-        and (users or item.type not in _USER_TYPES)
+        if item.id in allowed and item.type != "address" and (users or item.type not in _USER_TYPES)
     ]
+    return _Addresses(fields)(chosen)
 
 
 def user_emails(rows: Sequence[Mapping[str, Any]], fields: Sequence[Field]) -> list[str]:

@@ -8,7 +8,7 @@ from datetime import UTC, tzinfo
 from functools import partial
 from typing import TYPE_CHECKING, Any, Self, TypeVar, cast, get_args
 
-from .._bound import BoundPolicy, Snapshot, bind_snapshot
+from .._bound import AppSnapshot, BoundPolicy, bind_snapshot
 from .._code_pages import (
     CODE_PAGE_OPERATIONS,
     build_preview,
@@ -890,21 +890,67 @@ class App:
         )
         return AppOperation(self, name, schema, max_changes)
 
+    def snapshot(self, *, reports_of: Sequence[str] = ()) -> AppSnapshot:
+        """Read the app's whole schema once: its tables, their fields, and their relationships.
+
+        `Policy.bind()` takes it in place of the app, so several policies can share one read. It
+        asks Quickbase rather than the client's cache, twice for each table, and the async client
+        reads a few tables at a time.
+
+        Args:
+            reports_of: Tables to read the reports of too, by name or ID. A policy needs those of
+                each table whose reports `allow.report()` lists by name.
+
+        Returns:
+            An `AppSnapshot`, which stays as it is when the app changes.
+
+        Raises:
+            UnknownTableError: `reports_of` names a table the app doesn't have.
+            InvalidValueError: `reports_of` is a single string.
+        """
+        if isinstance(reports_of, str):
+            raise InvalidValueError("reports_of takes a list of tables, not a single string.")
+        tables = self.tables(refresh=True)
+        wanted = {_known_table(self._id, tables, ref).id for ref in reports_of}
+        return self._read_snapshot(tables, wanted)
+
+    def _read_snapshot(self, tables: list[TableInfo], reports_of: set[str]) -> AppSnapshot:
+        def read(
+            info: TableInfo,
+        ) -> tuple[list[Field], list[Relationship] | None, list[ReportInfo]]:
+            table = self.table(info.id)
+            fields = table.fields(refresh=True)
+            try:
+                relationships = table.relationships(refresh=True)
+            except PermissionDeniedError:
+                # Only a role that can edit the app's structure may read these.
+                relationships = None
+            reports = table.reports(refresh=True) if info.id in reports_of else []
+            return fields, relationships, reports
+
+        found = [read(item) for item in tables]
+        by_id = {info.id: item for info, item in zip(tables, found, strict=True)}
+        relationships = {
+            (item.parent_table_id, item.child_table_id, item.id): item
+            for _, listed, _ in found
+            for item in listed or ()
+        }
+        return AppSnapshot(
+            app_id=self._id,
+            tables=tuple(tables),
+            fields={table_id: tuple(fields) for table_id, (fields, _, _) in by_id.items()},
+            relationships=tuple(relationships.values()),
+            reports={
+                table_id: tuple(reports)
+                for table_id, (_, _, reports) in by_id.items()
+                if table_id in reports_of
+            },
+            relationships_complete=all(listed is not None for _, listed, _ in found),
+        )
+
     def _bind_policy(self, policy: Policy) -> BoundPolicy:
         """Read this app's schema, and bind a policy to it. See `Policy.bind()`."""
         tables = self.tables(refresh=True)
-        fields: dict[str, tuple[Field, ...]] = {}
-        relationships: dict[tuple[str, str, int], Relationship] = {}
-        relationships_complete = True
-        for info in tables:
-            table = self.table(info.id)
-            fields[info.id] = tuple(table.fields(refresh=True))
-            try:
-                for item in table.relationships(refresh=True):
-                    relationships[(item.parent_table_id, item.child_table_id, item.id)] = item
-            except PermissionDeniedError:
-                # Only a role that can edit the app's structure may read these.
-                relationships_complete = False
         wanted: set[str] = set()
         for rule in policy.rules:
             if isinstance(rule, PolicyRule) and rule.options.get("reports"):
@@ -912,19 +958,7 @@ class App:
                     found = _find_table(tables, str(selector.values[0]))
                     if found is not None:
                         wanted.add(found.id)
-        reports = {
-            table_id: tuple(self.table(table_id).reports(refresh=True))
-            for table_id in sorted(wanted)
-        }
-        snapshot = Snapshot(
-            app_id=self._id,
-            tables=tuple(tables),
-            fields=fields,
-            relationships=tuple(relationships.values()),
-            reports=reports,
-            relationships_complete=relationships_complete,
-        )
-        return bind_snapshot(policy, snapshot)
+        return bind_snapshot(policy, self._read_snapshot(tables, wanted))
 
     def table(self, name_or_id: str) -> "Table":
         """Get a table in this app by name or ID. It's checked when first used.
@@ -959,6 +993,15 @@ def _find_table(tables: Sequence[TableInfo], ref: str) -> TableInfo | None:
     return next((item for item in tables if item.id == ref), None) or next(
         (item for item in tables if item.name == ref), None
     )
+
+
+def _known_table(app_id: str, tables: Sequence[TableInfo], ref: str) -> TableInfo:
+    found = _find_table(tables, ref)
+    if found is None:
+        close = difflib.get_close_matches(ref, [item.name for item in tables], n=3)
+        hint = f" Did you mean {' or '.join(repr(name) for name in close)}?" if close else ""
+        raise UnknownTableError(f"App {app_id} has no table {ref!r}.{hint}")
+    return found
 
 
 class RecordIterator:
@@ -1151,12 +1194,7 @@ class Table:
             # The table may be newer than the cache, so look once more before giving up.
             tables = self._app.tables(refresh=True)
             found = _find_table(tables, self._ref)
-        if found is None:
-            names = [item.name for item in tables]
-            close = difflib.get_close_matches(self._ref, names, n=3)
-            hint = f" Did you mean {' or '.join(repr(name) for name in close)}?" if close else ""
-            raise UnknownTableError(f"App {self._app.id} has no table {self._ref!r}.{hint}")
-        return found
+        return found or _known_table(self._app.id, tables, self._ref)
 
     def fields(self, *, refresh: bool = False) -> list[Field]:
         """List the table's fields, from the cache unless `refresh` is set.

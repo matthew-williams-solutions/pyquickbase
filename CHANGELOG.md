@@ -6,6 +6,23 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `App.snapshot()` reads an app's whole schema once, as an `AppSnapshot`, and `Policy.bind()` takes one
+  in place of the app, so several policies can share a read.
+- `BoundPolicy.tool_offers()` gives what a policy allows on a table with the fields narrowed to those a
+  tool can write, as `Table.operation()` offers them.
+- `Field.tool_writable` says whether a tool can set a field, and `Field.settings()` gives the settings
+  that fit it, by the names `CreateField` and `UpdateField` take.
+- `read_formula()` finds the fields and functions a formula uses. Its `FormulaUse` also says which
+  functions read other records, and what may show a user's email address.
+- `tool_schema()` gives a schema or code page tool's arguments without an app, for a tool that works on
+  several.
+
+### Changed
+
+- With the async client, `Policy.bind()` reads a few tables at a time instead of one after another.
+
 ## [1.10.0] - 2026-12-29
 
 ### Added

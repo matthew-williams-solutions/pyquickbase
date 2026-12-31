@@ -12,7 +12,7 @@ import fnmatch
 import hashlib
 import json
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Generic, TypeVar, cast
 
 from ._decision import (
@@ -68,17 +68,46 @@ _NEW_FIELD_VERBS = frozenset({"read", "filter", "sort", "download"})
 
 
 @dataclass(frozen=True, slots=True)
-class Snapshot:
-    """An app's schema, as `bind_snapshot()` reads it."""
+class AppSnapshot:
+    """An app's schema as `App.snapshot()` read it, once, for `Policy.bind()` or for looking
+    through. It doesn't change, so read another after the app does.
+
+    Attributes:
+        app_id: The app's ID.
+        tables: The app's tables.
+        fields: Each table's fields, by the table's ID.
+        relationships: Every relationship between the app's tables, each once.
+        reports: The reports of the tables `reports_of` named, by the table's ID.
+        relationships_complete: False when the token's role couldn't read them all, as only a role
+            that can edit the app's structure can. What's missing can't be traced, so a policy
+            treats every lookup and summary as reading whatever it hides or limits.
+    """
 
     app_id: str
     tables: tuple[TableInfo, ...]
-    fields: Mapping[str, tuple[Field, ...]]
-    relationships: tuple[Relationship, ...]
-    reports: Mapping[str, tuple[ReportInfo, ...]] = field(default_factory=dict[str, Any])
+    fields: Mapping[str, tuple[Field, ...]] = field(repr=False)
+    relationships: tuple[Relationship, ...] = field(repr=False)
+    reports: Mapping[str, tuple[ReportInfo, ...]] = field(
+        default_factory=dict[str, tuple[ReportInfo, ...]], repr=False
+    )
     relationships_complete: bool = True
-    """False when the token's role couldn't read them all. What's missing can't be traced, so every
-    lookup and summary is treated as reading whatever a policy hides or limits."""
+
+
+@dataclass(frozen=True, slots=True)
+class ToolField:
+    """What `BoundPolicy.tool_offers()` keeps of a field a tool may write, or of an address."""
+
+    id: int
+    label: str
+    type: str
+    address_parts: Mapping[str, int]
+    mode: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class _ToolTable:
+    key_field_id: int | None
+    fields: tuple[ToolField, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -232,6 +261,7 @@ class BoundPolicy:
         "_show_all_formulas",
         "_tables",
         "_tags",
+        "_tool_tables",
         "app_id",
     )
 
@@ -252,6 +282,7 @@ class BoundPolicy:
     _created: tuple[tuple[str, str], ...]
     _open_reads: bool
     _cache: dict[tuple[str, str, int | None], _Verdict]
+    _tool_tables: dict[str, _ToolTable] | None
 
     def __init__(self) -> None:
         raise TypeError("Create a BoundPolicy with Policy.bind() or BoundPolicy.from_json().")
@@ -275,6 +306,7 @@ class BoundPolicy:
         new_fields: str,
         show_all_formulas: bool = False,
         created: Sequence[tuple[str, str]] = (),
+        tool_tables: Mapping[str, _ToolTable] | None = None,
     ) -> "BoundPolicy":
         self = object.__new__(cls)
         self.app_id = app_id
@@ -292,6 +324,7 @@ class BoundPolicy:
         self._new_fields = new_fields
         self._show_all_formulas = show_all_formulas
         self._created = tuple(created)
+        self._tool_tables = None if tool_tables is None else dict(tool_tables)
         self._open_reads = not any(
             item.effect in ("deny", "limit") for item in self._rules
         ) and any(
@@ -1259,6 +1292,49 @@ class BoundPolicy:
             lambda item: (str(item.id), types.get(str(item.id), "table")),
         )
 
+    def tool_offers(self, table: str) -> PolicyOffers[NamedItem]:
+        """What the policy allows on a table that a tool can really use: `offers()`, with the
+        fields it may set narrowed to those `Table.operation()` offers a model.
+
+        That leaves out formulas, lookups, summaries, and types JSON can't carry, and user fields
+        where the policy hides email addresses. An address is one field, in place of parts that
+        share a label with another field. `insertable` is empty for a table whose key field isn't
+        Record ID#, as `insert()` refuses those. A field this client added since binding isn't in
+        either list until the policy is bound again.
+
+        Args:
+            table: The table, by name or ID.
+
+        Returns:
+            A `PolicyOffers`, whose lists hold each field's `NamedItem`.
+
+        Raises:
+            ConfigurationError: The policy doesn't know the table, was bound without an app, or was
+                saved by a version before 1.11.
+        """
+        from ._operations import offered_to_tools
+
+        found = self.offers(table)
+        known = (self._tool_tables or {}).get(str(found.table.id))
+        if known is None:
+            raise ConfigurationError(
+                f"The policy doesn't know which of {table!r}'s fields a tool can write. Bind it "
+                "again to see them."
+            )
+
+        def writable(offered: tuple[NamedItem, ...]) -> tuple[NamedItem, ...]:
+            chosen = offered_to_tools(
+                known.fields, {int(item.id) for item in offered}, users=found.user_emails
+            )
+            return tuple(NamedItem(item.id, item.label) for item in chosen)
+
+        record_id_key = known.key_field_id in (None, RECORD_ID_FIELD)
+        return replace(
+            found,
+            insertable=writable(found.insertable) if record_id_key else (),
+            updatable=writable(found.updatable),
+        )
+
     def _offers_for(
         self,
         table_id: str,
@@ -1392,7 +1468,7 @@ class BoundPolicy:
 
     def _with_created(self, table_id: str, name: str) -> "BoundPolicy":
         """A copy that knows a table this client just created."""
-        state = self._state()
+        state = self._saved()
         state["created"] = [*state["created"], [table_id, name]]
         return BoundPolicy._from_state(state, self._custom)
 
@@ -1402,7 +1478,7 @@ class BoundPolicy:
         aren't new to it."""
         if not fields or table_id not in self._fields:
             return self
-        state = self._state()
+        state = self._saved()
         known = state["fields"][table_id]
         for field_id, label in fields.items():
             known[str(field_id)] = label
@@ -1643,7 +1719,24 @@ class BoundPolicy:
 
         Custom `CustomRule`s can't be saved, so pass them again to `from_json()`.
         """
-        return json.dumps(self._state(), sort_keys=True)
+        return json.dumps(self._saved(), sort_keys=True)
+
+    def _saved(self) -> dict[str, Any]:
+        """Everything `to_json()` keeps. What only `tool_offers()` uses is left out of `_state()`,
+        so it decides nothing, and a policy keeps the fingerprint it always had."""
+        if self._tool_tables is None:
+            return self._state()
+        tables = {
+            table_id: [
+                table.key_field_id,
+                [
+                    [item.id, item.label, item.type, dict(item.address_parts)]
+                    for item in table.fields
+                ],
+            ]
+            for table_id, table in self._tool_tables.items()
+        }
+        return {**self._state(), "tool_tables": tables}
 
     @classmethod
     def from_json(cls, text: str, *, rules: Sequence[CustomRule] = ()) -> "BoundPolicy":
@@ -1702,6 +1795,12 @@ class BoundPolicy:
             new_fields=state["new_fields"],
             show_all_formulas=bool(state.get("show_all_formulas", False)),
             created=[(item[0], item[1]) for item in state["created"]],
+            tool_tables=None
+            if state.get("tool_tables") is None
+            else {
+                key: _ToolTable(value[0], tuple(ToolField(*item) for item in value[1]))
+                for key, value in state["tool_tables"].items()
+            },
         )
 
     def __eq__(self, other: object) -> bool:
@@ -1819,9 +1918,10 @@ def _rule_from_state(state: Mapping[str, Any]) -> _Rule:
 class _Binder:
     """Resolves a policy against a snapshot, collecting every problem."""
 
-    def __init__(self, policy: Policy, snapshot: Snapshot | None) -> None:
+    def __init__(self, policy: Policy, snapshot: AppSnapshot | None) -> None:
         self.policy = policy
         self.snapshot = snapshot
+        self.reports_named: set[str] = set()
         self.problems: list[str] = []
         self.tables: dict[str, TableInfo] = (
             {} if snapshot is None else {t.id: t for t in snapshot.tables}
@@ -1959,10 +2059,16 @@ class _Binder:
             return None
         found: dict[str, frozenset[str]] = {}
         for table_id in table_ids:
-            known: tuple[ReportInfo, ...] = (
-                self.snapshot.reports.get(table_id, ()) if self.snapshot else ()
-            )
+            self.reports_named.add(table_id)
+            known = self.snapshot.reports.get(table_id) if self.snapshot else ()
             ids: set[str] = set()
+            if known is None:
+                name = self.tables[table_id].name
+                self.problems.append(
+                    f"{rule.text}: the snapshot doesn't have {name!r}'s reports. Read them with "
+                    f"snapshot(reports_of=[{name!r}])."
+                )
+                continue
             for ref in listed:
                 match = [
                     item.id
@@ -2078,7 +2184,7 @@ def _carry(
     return {key: {k: frozenset(v) for k, v in value.items()} for key, value in tags.items()}
 
 
-def bind_snapshot(policy: Policy, snapshot: Snapshot) -> BoundPolicy:
+def bind_snapshot(policy: Policy, snapshot: AppSnapshot) -> BoundPolicy:
     """Resolve a policy against an app's schema.
 
     Raises:
@@ -2171,9 +2277,22 @@ def bind_snapshot(policy: Policy, snapshot: Snapshot) -> BoundPolicy:
         reports={
             key: {item.id: (item.name, item.type) for item in value}
             for key, value in snapshot.reports.items()
+            # Only those it names, so it's the same policy whatever else the snapshot holds.
+            if key in binder.reports_named
         },
         new_fields=policy.new_fields,
         show_all_formulas=policy.show_all_formulas,
+        tool_tables={
+            info.id: _ToolTable(
+                info.key_field_id,
+                tuple(
+                    ToolField(item.id, item.label, item.type, item.address_parts)
+                    for item in snapshot.fields.get(info.id, ())
+                    if item.tool_writable or (item.type == "address" and item.mode is None)
+                ),
+            )
+            for info in snapshot.tables
+        },
     )
 
 

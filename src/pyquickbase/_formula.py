@@ -14,7 +14,8 @@ from itertools import pairwise
 from typing import Literal
 
 from ._decision import PolicyDecision
-from .errors import PolicyRefusedError
+from ._models import Field
+from .errors import InvalidValueError, PolicyRefusedError
 
 # Functions that only work on the values they're given, the current user, or the date, checked
 # against Quickbase's Formula Functions Reference app on 2026-11-12, when the ones added were each
@@ -246,6 +247,93 @@ def _tokens(formula: str) -> list[_Token]:
                     raise _unreadable("it has an invisible character outside a string")
                 found.append(_Token("symbol", char))
     return found
+
+
+@dataclass(frozen=True, slots=True)
+class FormulaUse:
+    """What a formula uses, as `read_formula()` read it.
+
+    It says what's written in the formula, and not what the fields it uses read in turn: another
+    formula, a lookup, or a summary can bring in more. A `Policy` follows those.
+
+    Attributes:
+        text: The formula.
+        fields: What it has in brackets, as written, other than a field's ID: fields' labels, and
+            names that aren't fields, such as an app variable's or a table's `_DBID_TASKS`.
+        field_ids: The fields it names by ID, as `[_FID_7]` names field 7.
+        functions: The functions it calls, as written.
+    """
+
+    text: str
+    fields: frozenset[str]
+    field_ids: frozenset[int]
+    functions: frozenset[str]
+
+    @property
+    def reads_other_records(self) -> tuple[str, ...]:
+        """The functions it calls that read other records, such as `GetRecords()`, or that aren't
+        known not to. It's empty for a formula that stays on its own record."""
+        parts = FormulaParts(self.fields, self.functions)
+        return tuple(unsafe_functions(parts, emails=True, addresses=True))
+
+    def may_show_emails(self, fields: Iterable[Field]) -> tuple[str, ...]:
+        """What in the formula may show a user's email address, each as it's written, such as
+        `UserToEmail()` or `[Owner]`.
+
+        A user field may show one unless the formula only gives the user's name, checks whether
+        there is one, or compares it with the current user. So does a function that gives email
+        addresses, or other records' values. A function `reads_other_records` doesn't know is only
+        listed there.
+
+        Args:
+            fields: The table's fields, as `Table.fields()` gives them. The formula's user fields
+                are found among these, by label or by ID, and one that's missing isn't noticed.
+
+        Returns:
+            What may show one, functions first, or nothing if none of it can.
+        """
+        users = [item for item in fields if item.type in ("user", "multiuser")]
+        labels, ids = {item.label.casefold() for item in users}, {item.id for item in users}
+        named = {
+            reference
+            for reference in formula_parts(self.text).fields
+            if reference.casefold() in labels or field_id_reference(reference) in ids
+        }
+        shows = sorted(
+            name for name in self.functions if name.lower() in EMAIL_FUNCTIONS | SHOWS_VALUES
+        )
+        exposed = sorted(exposed_users(self.text, named))
+        return (*(f"{name}()" for name in shows), *(f"[{name}]" for name in exposed))
+
+
+def read_formula(text: str) -> FormulaUse:
+    """Find the fields and functions a formula uses, without contacting Quickbase.
+
+    It skips strings and comments. It doesn't check that the formula works, or that its fields and
+    functions exist, which only Quickbase can: see `Table.run_formula()`.
+
+    Args:
+        text: The formula, as Quickbase shows it.
+
+    Returns:
+        A `FormulaUse`.
+
+    Raises:
+        InvalidValueError: A string, comment, or field reference isn't closed, or there's an
+            invisible character outside a string, so what it uses can't be told.
+    """
+    try:
+        parts = formula_parts(text)
+    except PolicyRefusedError as error:
+        reason = error.decision.reason.removeprefix("The formula can't be checked, as ")
+        raise InvalidValueError(f"The formula can't be read, as {reason}.") from None
+    ids = {item: field_id_reference(item) for item in parts.fields}
+    return FormulaUse(
+        text=text,
+        fields=frozenset(item for item, field_id in ids.items() if field_id is None),
+        field_ids=frozenset(field_id for field_id in ids.values() if field_id is not None),
+        functions=parts.functions,
+    )
 
 
 def formula_parts(formula: str) -> FormulaParts:

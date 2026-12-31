@@ -19,6 +19,7 @@ class App(object)
     def preview_schema_changes(self, changes: Sequence[CreateTable | UpdateTable | DeleteTable | CreateField | UpdateField | DeleteField | SetKeyField | CreateRelationship | CreateLookupField | CreateSummaryField | DeleteRelationship]) -> SchemaPlan
     def roles(self, *, refresh: bool = False) -> list[Role]
     def settings_url(self) -> str
+    def snapshot(self, *, reports_of: Sequence[str] = ()) -> AppSnapshot
     def table(self, name_or_id: str) -> 'Table'
     def tables(self, *, refresh: bool = False) -> list[TableInfo]
     def triggers(self) -> list[AppTrigger]
@@ -59,6 +60,15 @@ class AppOperation(object)
     property name -> Literal['describe_schema', 'preview_schema_changes', 'apply_schema_changes', 'list_code_pages', 'read_code_page', 'preview_code_page_change', 'apply_code_page_change']
     def run(self, arguments: Mapping[str, Any]) -> Any
 value AppOperationName = Literal['describe_schema', 'preview_schema_changes', 'apply_schema_changes', 'list_code_pages', 'read_code_page', 'preview_code_page_change', 'apply_code_page_change']
+class AppSnapshot(object)
+    def __eq__(self, other)
+    def __init__(self, app_id: str, tables: tuple[TableInfo, ...], fields: Mapping[str, tuple[Field, ...]], relationships: tuple[Relationship, ...], reports: Mapping[str, tuple[ReportInfo, ...]] = <factory>, relationships_complete: bool = True) -> None
+    field app_id: str
+    field fields: Mapping[str, tuple[Field, ...]]
+    field relationships: tuple[Relationship, ...]
+    field relationships_complete: bool
+    field reports: Mapping[str, tuple[ReportInfo, ...]]
+    field tables: tuple[TableInfo, ...]
 class AppTrigger(object)
     def __eq__(self, other)
     def __init__(self, *, type: str, name: str | None, active: bool, table_id: str | None, url: str | None, owner: User | None, raw: Mapping[str, Any]) -> None
@@ -88,6 +98,7 @@ class AsyncApp(object)
     async def preview_schema_changes(self, changes: Sequence[CreateTable | UpdateTable | DeleteTable | CreateField | UpdateField | DeleteField | SetKeyField | CreateRelationship | CreateLookupField | CreateSummaryField | DeleteRelationship]) -> SchemaPlan
     async def roles(self, *, refresh: bool = False) -> list[Role]
     def settings_url(self) -> str
+    async def snapshot(self, *, reports_of: Sequence[str] = ()) -> AppSnapshot
     def table(self, name_or_id: str) -> 'AsyncTable'
     async def tables(self, *, refresh: bool = False) -> list[TableInfo]
     async def triggers(self) -> list[AppTrigger]
@@ -210,6 +221,7 @@ class BoundPolicy(object)
     def row_limit(self, table_id: str) -> str | None
     def tags_of(self, table_id: str, field_id: int) -> frozenset[str]
     def to_json(self) -> str
+    def tool_offers(self, table: str) -> PolicyOffers[NamedItem]
 value ChangeRisk = Literal['additive', 'modifying', 'destructive']
 class CodePage(object)
     def __init__(self, transport: Transport, app_id: str, ref: str | int) -> None
@@ -391,11 +403,13 @@ class Field(object)
     field no_wrap: bool
     field raw: Mapping[str, Any]
     field required: bool
+    def settings(self) -> dict[str, Any]
     field summary_function: str | None
     field summary_query: str | None
     field summary_reference_field_id: int | None
     field summary_target_field_id: int | None
     field thousands_separators: bool | None
+    property tool_writable -> bool
     field totals: bool | None
     field type: str
     field unique: bool
@@ -476,6 +490,15 @@ class FormulaResult(object)
     field text: str
     field type: str
     property value -> Any
+class FormulaUse(object)
+    def __eq__(self, other)
+    def __init__(self, text: str, fields: frozenset[str], field_ids: frozenset[int], functions: frozenset[str]) -> None
+    field field_ids: frozenset[int]
+    field fields: frozenset[str]
+    field functions: frozenset[str]
+    def may_show_emails(self, fields: Iterable[Field]) -> tuple[str, ...]
+    property reads_other_records -> tuple[str, ...]
+    field text: str
 class InsertPreview(object)
     def __eq__(self, other)
     def __init__(self, *, records: tuple[NewRecord, ...] = (), triggers: tuple[AppTrigger, ...] | None = None) -> None
@@ -552,7 +575,7 @@ class PlannedChange(object)
     field warnings: tuple[str, ...]
 class Policy(object)
     def __init__(self, *, app: str | None = None, tags: Mapping[str, Sequence[str | tuple[str, str | int] | FieldSelector]] | None = None, rules: Sequence[PolicyRule | CustomRule] = (), new_fields: Literal['read', 'hidden'] | str = 'read', show_all_formulas: bool = False) -> None
-    def bind(self, app: 'App | AsyncApp') -> Any
+    def bind(self, app: 'App | AsyncApp | AppSnapshot') -> Any
     def bind_offline(self) -> 'BoundPolicy'
     property needs_app -> bool
     classmethod def read_only(cls) -> 'Policy'
@@ -1004,8 +1027,10 @@ value deny = <pyquickbase._policy._Deny object>
 value fields = <pyquickbase._policy._Fields object>
 value limit = <pyquickbase._policy._Limit object>
 def parse_where(where: str, fields: Iterable[Field]) -> list[WhereCondition]
+def read_formula(text: str) -> FormulaUse
 value tables = <pyquickbase._policy._Tables object>
 def tool_error(error: BaseException) -> dict[str, Any]
 def tool_result(value: Any, *, compact: bool = False, max_records: int | None = None, max_text_chars: int | None = None, max_chars: int | None = None) -> dict[str, Any]
+def tool_schema(name: Literal['describe_schema', 'preview_schema_changes', 'apply_schema_changes', 'list_code_pages', 'read_code_page', 'preview_code_page_change', 'apply_code_page_change'], *, max_changes: int = 20) -> dict[str, Any]
 def where_from_dict(data: Mapping[str, Any], *, fields: Iterable[str | int] | Iterable[Field] | None = None) -> WhereExpression
 def where_schema(*, fields: Iterable[str | int] | Iterable[Field] | None = None, field_descriptions: Mapping[str | int, str] | None = None, max_depth: int = 2) -> dict[str, Any]

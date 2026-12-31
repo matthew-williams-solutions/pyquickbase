@@ -11,7 +11,7 @@ from decimal import Decimal, InvalidOperation
 from typing import TYPE_CHECKING, Any, Literal, TypeVar, cast
 from urllib.parse import unquote
 
-from ._field_settings import setting_values
+from ._field_settings import FIELD_SETTINGS, setting_values
 from .errors import (
     InvalidResponseError,
     UnknownFieldError,
@@ -26,6 +26,34 @@ if TYPE_CHECKING:
     from ._tabular import FileLike
 
 RECORD_ID_FIELD = 3
+_BUILT_IN_FIELDS = 5
+# The field types a tool writes from JSON: those confirmed writable, with a file sent as text, and
+# a user as an email address. Unconfirmed types are read-only.
+_JSON_WRITE_TYPES = frozenset(
+    {
+        "user",
+        "multiuser",
+        "text",
+        "text-multiple-choice",
+        "text-multi-line",
+        "rich-text",
+        "numeric",
+        "currency",
+        "rating",
+        "percent",
+        "multitext",
+        "email",
+        "url",
+        "duration",
+        "date",
+        "timestamp",
+        "timeofday",
+        "checkbox",
+        "phone",
+        "file",
+        "predecessor",
+    }
+)
 _DISPOSITION_NAME = re.compile(r"filename\*=utf-8''([^;]+)", re.IGNORECASE)
 
 
@@ -481,6 +509,27 @@ class Field:
     address_parts: Mapping[str, int] = field(default_factory=dict[str, int], compare=False)
     address_field_id: int | None = None
     raw: Mapping[str, Any] = field(repr=False, compare=False)
+
+    @property
+    def tool_writable(self) -> bool:
+        """Whether a tool can set the field from JSON: it isn't built in or calculated, and its type
+        is one JSON can carry. A client's policy may still refuse it. An address isn't, as it's
+        set through its parts."""
+        return self.mode is None and self.id > _BUILT_IN_FIELDS and self.type in _JSON_WRITE_TYPES
+
+    def settings(self) -> dict[str, Any]:
+        """The settings that fit the field, by the names `CreateField` and `UpdateField` take.
+
+        Returns:
+            Each setting's value, as the attribute of the same name has it, such as
+            `{"default": "", "decimal_places": 2}`. One Quickbase doesn't report is None. A formula,
+            lookup, or summary has no `default`, as it's calculated.
+        """
+        return {
+            name: getattr(self, name)
+            for name, setting in FIELD_SETTINGS.items()
+            if (self.mode is None if setting.types is None else self.type in setting.types)
+        }
 
 
 def field_from_api(data: Mapping[str, Any]) -> Field:

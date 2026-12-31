@@ -60,6 +60,27 @@ A bound policy holds tables and fields by ID, so renaming one doesn't change wha
 field added after binding follows `new_fields` until you bind again, and a table the client creates
 gives it a new policy, [`qb.policy`](../reference/client.md#Quickbase-policy), that includes it.
 
+### Several policies for one app
+
+Binding reads every table's fields and relationships. To give one app's agents different policies, read it
+once with [`snapshot()`](../reference/tables.md#App-snapshot), and bind each policy to that:
+
+```python
+from pyquickbase import Policy, Quickbase, allow
+
+reader = Policy(rules=[allow.read("Tasks", ["Title", "Status"])])
+editor = Policy(rules=[allow.update("Tasks", ["Status"])])
+
+with Quickbase(realm="acme", token="your_user_token") as setup:
+    snapshot = setup.app("bq1234567").snapshot()
+
+bound = [policy.bind(snapshot) for policy in (reader, editor)]
+```
+
+If a policy lists a table's reports by name in [`allow.report()`](../reference/rules.md#allow-report), name that table in
+`snapshot(reports_of=["Tasks"])`. A snapshot doesn't change, so read another after the app does. With the
+async client, `snapshot()` is awaited and binding to it isn't.
+
 ## Making a client read-only
 
 [`Policy.read_only()`](../reference/policies.md#Policy-read_only) guarantees a client can't change data. It only sends GET requests, record
