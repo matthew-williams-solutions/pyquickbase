@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.11.0] - 2026-12-31
+
 ### Added
 
 - `App.snapshot()` reads an app's whole schema once, as an `AppSnapshot`, and `Policy.bind()` takes one
