@@ -59,6 +59,25 @@ Quickbase always returns the result as a string, so `"0"` would count as true in
     role has no access to. **That isn't an error:** the result is empty, as it is for a table that doesn't
     exist, so an empty result doesn't mean there's no data.
 
+## What a formula uses
+
+[`read_formula()`](../reference/summaries.md#read_formula) finds the fields and functions in formula text, skipping strings and comments, without
+contacting Quickbase:
+
+```python
+from pyquickbase import read_formula
+
+use = read_formula('If([Amount] > 1, UserToEmail([Owner]), "")')
+print(sorted(use.fields))  # ['Amount', 'Owner']
+print(use.reads_other_records)  # ()
+print(use.may_show_emails(tasks.fields()))  # ('UserToEmail()', '[Owner]')
+```
+
+Use it to look over a formula somebody else wrote before you save it. `reads_other_records` also lists
+any function it doesn't know, so an empty one means the formula stays on its own record. It reads only
+this formula: a field in it can be a lookup, or a formula that reads more. A
+[policy](../policies/index.md) follows those too, and refuses what a client may not read.
+
 ## Formula fields
 
 Pass `formula` to [`create_field()`](../reference/fields.md#Table-create_field). The field's type must match what the formula returns.

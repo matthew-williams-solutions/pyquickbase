@@ -57,6 +57,7 @@ TITLES: dict[str, str] = {
     "App.id": "The app's ID",
     "App.info": "Get the app's details",
     "App.tables": "List tables",
+    "App.snapshot": "Read the whole schema once",
     "App.roles": "List roles",
     "App.members": "List members",
     "App.code_pages": "List code pages",
@@ -113,6 +114,11 @@ TITLES: dict[str, str] = {
     "BoundPolicy.max_records": "Get a table's record limit",
     "BoundPolicy.row_limit": "Get a table's row limit",
     "BoundPolicy.offers": "Get what an operation may offer",
+    "BoundPolicy.tool_offers": "Get what a tool may write",
+    "Field.settings": "Get its settings by name",
+    "read_formula": "Find what a formula uses",
+    "FormulaUse.may_show_emails": "Find what may show an email address",
+    "tool_schema": "Get a tool's schema without an app",
     "BoundPolicy.to_json": "Save a bound policy",
     "BoundPolicy.from_json": "Load a bound policy",
     "PolicyDecision.message": "Get the refusal's message",
@@ -671,7 +677,7 @@ PAGES = (
         "Summaries and formulas",
         "summaries",
         "Totals, averages, and other statistics worked out by Quickbase, grouped by field or by "
-        "period, and formulas run against a table without a formula field.",
+        "period, formulas run against a table without a formula field, and what a formula uses.",
         (
             Group(
                 "Summarize records",
@@ -688,6 +694,7 @@ PAGES = (
                 ),
             ),
             Group("Run a formula", "formulas", _FORMULAS, ("Table.run_formula", "FormulaResult")),
+            Group("Read a formula", "read-a-formula", _FORMULAS, ("read_formula", "FormulaUse")),
         ),
     ),
     Page(
@@ -810,6 +817,12 @@ PAGES = (
                 "get-a-table",
                 _READING,
                 ("Table", "App.table", "App.tables", "Table.info", "TableInfo"),
+            ),
+            Group(
+                "Read the whole schema",
+                "whole-schema",
+                _SCHEMA,
+                ("App.snapshot", "AppSnapshot"),
             ),
             Group(
                 "Create and change tables",
@@ -1077,6 +1090,7 @@ PAGES = (
                     "AppOperation.name",
                     "AppOperation.run",
                     "AppOperationName",
+                    "tool_schema",
                 ),
             ),
             Group(

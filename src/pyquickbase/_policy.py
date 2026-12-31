@@ -14,7 +14,7 @@ from .errors import ConfigurationError
 
 if TYPE_CHECKING:
     from ._async._resources import AsyncApp
-    from ._bound import BoundPolicy
+    from ._bound import AppSnapshot, BoundPolicy
     from ._read_request import ReadRequest
     from ._sync._resources import App
     from ._write_request import WriteRequest
@@ -808,22 +808,27 @@ class Policy:
         return False
 
     @overload
+    def bind(self, app: "AppSnapshot") -> "BoundPolicy": ...
+    @overload
     def bind(self, app: "AsyncApp") -> "Coroutine[Any, Any, BoundPolicy]": ...
     @overload
     def bind(self, app: "App") -> "BoundPolicy": ...
-    def bind(self, app: "App | AsyncApp") -> Any:
+    def bind(self, app: "App | AsyncApp | AppSnapshot") -> Any:
         """Resolve every table, field, and tag against an app, once.
 
         Every problem is reported at once. With an `AsyncApp`, this returns an awaitable. It reads
         the app's tables, each table's fields and relationships, and the reports of any table
         `allow.report()` lists by name, so use a client that can see them all.
 
+        To bind several policies to one app, read it once with `App.snapshot()`, and bind each to
+        that. It's done at once, without contacting Quickbase, whichever client read it.
+
         Quickbase only shows relationships to a role that can edit the app's structure. With any
         other role this still binds, but if the policy hides a field or limits rows, every lookup
         and summary field is hidden too, because what they read can't be traced.
 
         Args:
-            app: The app, from a client without a policy.
+            app: The app, from a client without a policy, or an `AppSnapshot` of it.
 
         Returns:
             A `BoundPolicy`, which is frozen and keyed by ID.
@@ -832,6 +837,10 @@ class Policy:
             ConfigurationError: A table, field, report, or tag can't be found, or is ambiguous.
                 The message lists every one.
         """
+        from ._bound import AppSnapshot, bind_snapshot
+
+        if isinstance(app, AppSnapshot):
+            return bind_snapshot(self, app)
         return app._bind_policy(self)  # pyright: ignore[reportPrivateUsage]
 
     def bind_offline(self) -> "BoundPolicy":

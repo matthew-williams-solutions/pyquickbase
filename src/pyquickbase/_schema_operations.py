@@ -50,6 +50,8 @@ class SchemaAllowed:
     formulas: bool
     rich_formulas: bool = False
     """Whether a formula may be rich text or a URL."""
+    any_app: bool = False
+    """Whether it's for any app, so the tables aren't known."""
 
 
 _ACTION_VERBS = {
@@ -148,8 +150,9 @@ def _action_schema(
 def _change_schemas(allowed: SchemaAllowed) -> list[dict[str, Any]]:
     tables = ", ".join(allowed.tables) or "none yet"
     new = " or one an earlier change creates" if allowed.create_tables else ""
-    table = _text(f"The table, by name: one of {tables}{new}.")
-    child = _text(f"The child table, by name: one of {tables}{new}.")
+    which = f", as describe_schema lists it,{new}" if allowed.any_app else f": one of {tables}{new}"
+    table = _text(f"The table, by name{which}.")
+    child = _text(f"The child table, by name{which}.")
     foreign_key = _text("The label of the relationship's foreign key field on the child table.")
     field_type: dict[str, Any] = {
         "type": "string",
@@ -240,7 +243,7 @@ def _change_schemas(allowed: SchemaAllowed) -> list[dict[str, Any]]:
             "record's parent.",
             {
                 "child_table": child,
-                "parent_table": _text(f"The parent table, by name: one of {tables}{new}."),
+                "parent_table": _text(f"The parent table, by name{which}."),
                 "foreign_key": _text("The label of the new field on the child, such as Project."),
             },
             ["child_table", "parent_table", "foreign_key"],

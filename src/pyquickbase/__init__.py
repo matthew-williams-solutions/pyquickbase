@@ -10,8 +10,9 @@ from ._async._resources import (
     AsyncTable,
     AsyncTableOperation,
 )
-from ._bound import BoundPolicy, PolicyOffers
+from ._bound import AppSnapshot, BoundPolicy, PolicyOffers
 from ._decision import DecisionLayer, NamedItem, PolicyDecision, PolicySchemaVerb, PolicyVerb
+from ._formula import FormulaUse, read_formula
 from ._models import (
     AppInfo,
     AppListing,
@@ -103,6 +104,7 @@ from ._sync._resources import (
     TableOperation,
 )
 from ._tabular import ColumnMap, FileFormat, FileLike, FileRowFailure, FileRows, ParentMatch
+from ._tool_schema import tool_schema
 from ._version import __version__
 from ._where_data import where_from_dict, where_schema
 from ._write_request import DerivedKind, WriteAction, WriteRequest
@@ -146,6 +148,7 @@ __all__ = [
     "AppMember",
     "AppOperation",
     "AppOperationName",
+    "AppSnapshot",
     "AppTrigger",
     "AsyncApp",
     "AsyncAppOperation",
@@ -196,6 +199,7 @@ __all__ = [
     "FileUpload",
     "FileVersion",
     "FormulaResult",
+    "FormulaUse",
     "InsertPreview",
     "InvalidConfirmationError",
     "InvalidQueryError",
@@ -284,9 +288,11 @@ __all__ = [
     "fields",
     "limit",
     "parse_where",
+    "read_formula",
     "tables",
     "tool_error",
     "tool_result",
+    "tool_schema",
     "where_from_dict",
     "where_schema",
 ]

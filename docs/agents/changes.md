@@ -185,6 +185,22 @@ A plan's [`tool_result()`](../reference/operations.md#tool_result) has `plan.cha
 the confirmation once they approve. It makes sure a plan happened, not that a person saw it, so ask
 your client to show each change for approval too.
 
+### One tool for several apps
+
+`app.operation()` gives a schema with that app's own tables. To list one tool before an app is chosen, as an
+MCP server does, use [`tool_schema()`](../reference/operations.md#tool_schema), which needs no app and names no tables. It offers every kind of
+change and allows none of them: make each call with the chosen app's own operation, which checks it
+against the client's policy.
+
+```python
+from pyquickbase import tool_schema
+
+tool = {
+    "name": "plan_changes",
+    "input_schema": tool_schema("preview_schema_changes"),
+}
+```
+
 ## Code pages from an agent
 
 [`app.operation()`](../reference/operations.md#App-operation) makes four tools for an app's code pages. They need a client whose policy has

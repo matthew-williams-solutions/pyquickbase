@@ -4,7 +4,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from pyquickbase import BoundPolicy, Policy
-from pyquickbase._bound import Snapshot, bind_snapshot
+from pyquickbase._bound import AppSnapshot, bind_snapshot
 from pyquickbase._models import (
     field_from_api,
     relationship_from_api,
@@ -66,9 +66,9 @@ def snapshot(
     reports: Mapping[str, list[dict[str, Any]]] | None = None,
     app_id: str = APP,
     relationships_complete: bool = True,
-) -> Snapshot:
+) -> AppSnapshot:
     found = TABLES if tables is None else tables
-    return Snapshot(
+    return AppSnapshot(
         app_id=app_id,
         tables=tuple(
             table_info_from_api({"id": table_id, "name": name, "keyFieldId": 3})
