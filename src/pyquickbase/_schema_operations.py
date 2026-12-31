@@ -150,9 +150,9 @@ def _action_schema(
 def _change_schemas(allowed: SchemaAllowed) -> list[dict[str, Any]]:
     tables = ", ".join(allowed.tables) or "none yet"
     new = " or one an earlier change creates" if allowed.create_tables else ""
-    which = f"as describe_schema lists it,{new}" if allowed.any_app else f"one of {tables}{new}"
-    table = _text(f"The table, by name: {which}.")
-    child = _text(f"The child table, by name: {which}.")
+    which = f", as describe_schema lists it,{new}" if allowed.any_app else f": one of {tables}{new}"
+    table = _text(f"The table, by name{which}.")
+    child = _text(f"The child table, by name{which}.")
     foreign_key = _text("The label of the relationship's foreign key field on the child table.")
     field_type: dict[str, Any] = {
         "type": "string",
@@ -243,7 +243,7 @@ def _change_schemas(allowed: SchemaAllowed) -> list[dict[str, Any]]:
             "record's parent.",
             {
                 "child_table": child,
-                "parent_table": _text(f"The parent table, by name: {which}."),
+                "parent_table": _text(f"The parent table, by name{which}."),
                 "foreign_key": _text("The label of the new field on the child, such as Project."),
             },
             ["child_table", "parent_table", "foreign_key"],
